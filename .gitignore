@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.pnpm-store/
+exel/
+hproxy-free-proxies-*.txt
+*.log

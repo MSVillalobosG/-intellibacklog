@@ -1,0 +1,165 @@
+/** ISO calendar date with no time component, formatted as YYYY-MM-DD. */
+export type ISODate = `${number}-${number}-${number}`
+
+/** ISO date-time whose UTC offset is explicit, for example 2026-10-22T09:15:00-05:00. */
+export type ISODateTime = `${ISODate}T${number}:${number}:${number}${'Z' | `${'+' | '-'}${number}:${number}`}`
+
+/** Source precision is preserved: date-only values never receive an invented time. */
+export type CaseDateValue = ISODate | ISODateTime
+
+/** Existing normalized statuses used by the assigned-cases list. */
+export type CaseStatus = 'Asignado' | 'En gestión' | 'Pendiente de tercero'
+
+export type CaseId = string
+
+export type CasePriority = 'Alta' | 'Media' | 'Baja'
+
+/** External identifiers from the source systems; none is the internal case ID. */
+export type ExternalCaseIdentifiers = {
+  /** Excel IDSOLICITUD. */
+  requestId?: string
+  /** Excel HELPDESK PROVEEDOR. */
+  providerServiceNumber?: string
+}
+
+/** Optional information from the original Outlook assignment message. */
+export type OriginalRequestDetails = {
+  emailSubject?: string
+  assignedRecipient?: string
+  affectedUser?: string
+  location?: string
+  phone?: string
+  description?: string
+  relatedRequestIds?: string[]
+}
+
+/** Values captured or updated as the analyst works the case. */
+export type CaseOperations = {
+  /** Excel DUEÑO DEL CASO. */
+  owner?: string
+  /** Authenticated user id of the owner (Supabase only). */
+  ownerId?: string
+  /** Excel NOMBRE PROVEEDOR. */
+  providerName?: string
+  /** Excel ESTADO ACTUAL GESTIÓN. */
+  currentManagementStatus?: string
+  /** Raw values from Excel ESTADO CASO and ESTADO, respectively. */
+  caseStatus?: string
+  sourceStatus?: string
+  /** Excel OBSERVACIONES and TIPO ERROR. */
+  observations?: string
+  errorType?: string
+  /** Excel Afecto al cliente(S/N) and ¿Se escalo a N3?(S/N). */
+  customerAffected?: boolean
+  escalatedToN3?: boolean
+  /** Existing demo-only priority; not a column in the supplied Excel list. */
+  priority?: CasePriority
+}
+
+/** Editable subset submitted by the case-management section. */
+export type CaseManagementUpdate = {
+  operations?: Partial<Pick<
+    CaseOperations,
+    | 'owner'
+    | 'providerName'
+    | 'currentManagementStatus'
+    | 'caseStatus'
+    | 'errorType'
+    | 'observations'
+    | 'customerAffected'
+    | 'escalatedToN3'
+    | 'priority'
+  >>
+  dates?: Partial<CaseDates>
+  results?: Partial<CaseResults>
+  rootCause?: Partial<CaseRootCause>
+}
+
+/**
+ * Excel date columns do not specify whether the source includes a time.
+ * Keep date-only values as YYYY-MM-DD and event timestamps as ISO date-times
+ * with Z or an explicit offset. No time or timezone is inferred when absent.
+ */
+export type CaseDates = {
+  /** Due date from the source system (Base SN1). Never computed or assumed; absent when unknown. */
+  dueDate?: CaseDateValue
+  /** Excel FECHA DE ULTIMA GESTIÓN. */
+  lastManagedAt?: CaseDateValue
+  /** Excel FECHA ULTIMA RESPUESTA DEL PROVEEDOR. */
+  lastProviderResponseAt?: CaseDateValue
+  /** Excel Fecha en que se escalo a SN3. */
+  escalatedToN3At?: CaseDateValue
+  /** Excel FECHA RECEPCION SN2. */
+  receivedByN2At?: CaseDateValue
+  /** Excel FECHA PRIMERA RESPUESTA SN2. */
+  firstResponseByN2At?: CaseDateValue
+  /** Excel FECHA CIERRE. */
+  closedAt?: CaseDateValue
+}
+
+/** Durations and boolean outcomes recorded during resolution. */
+export type CaseResults = {
+  /** Excel TIEMPO SOLUCION (MINUTOS). */
+  solutionMinutes?: number
+  /** Excel RESULTO EN PRIMERA ENTREGA. */
+  resolvedOnFirstDelivery?: boolean
+  /** Excel CAUSÓ INDISPONIBILIDAD (S/N). */
+  causedOutage?: boolean
+  /** Excel TIEMPO INDISPONIBILIDAD (MINUTOS). */
+  outageMinutes?: number
+  /** Excel CORRECCION (S/N). */
+  correctionApplied?: boolean
+}
+
+/** Excel CAUSA RAIZ GRUPO and CAUSA RAIZ. */
+export type CaseRootCause = {
+  group?: string
+  description?: string
+}
+
+/** Generic source traceability, independent of any specific storage provider. */
+export type CaseOrigin = {
+  source: 'demo' | 'excel' | 'outlook' | 'manual'
+  sourceRecordId?: string
+  importedAt?: ISODateTime
+}
+
+/** One field change inside a history event. Values are stored as display text so the audit entry never changes. */
+export type CaseHistoryChange = {
+  field: string
+  label: string
+  from: string
+  to: string
+}
+
+/** Real event recorded when a case is saved; never synthesized and never editable from the UI. */
+export type CaseHistoryEvent = {
+  id: string
+  at: ISODateTime
+  actor: string
+  title: string
+  changes?: CaseHistoryChange[]
+  /** Free-text management note (novedad) saved with this event. */
+  note?: string
+}
+
+export type SupportCase = {
+  /** Stable internal identifier used in application routes. */
+  id: CaseId
+  /** External Excel identifiers, distinct from the internal ID. */
+  identifiers?: ExternalCaseIdentifiers
+  /** Excel APLICACIÓN and ASUNTO DEL CASO. */
+  application?: string
+  subject?: string
+  /** Normalized list status retained for compatibility with the current UI. */
+  status: CaseStatus
+  /** Optional source email data; these fields may be absent from an assignment. */
+  originalRequest?: OriginalRequestDetails
+  operations?: CaseOperations
+  dates?: CaseDates
+  results?: CaseResults
+  rootCause?: CaseRootCause
+  origin?: CaseOrigin
+  /** Demo: kept in this browser's localStorage; not a centralized, multi-user audit log. */
+  history?: CaseHistoryEvent[]
+}
