@@ -7,7 +7,7 @@ export const FIELD_LABELS: Record<string, string> = {
   receivedByN2At: 'Fecha de recepción por SN2', firstResponseByN2At: 'Fecha de primera respuesta por SN2',
   closedAt: 'Fecha de cierre', solutionMinutes: 'Tiempo de solución', outageMinutes: 'Tiempo de indisponibilidad',
   resolvedOnFirstDelivery: 'Resultado en primera entrega', causedOutage: 'Indisponibilidad causada',
-  correctionApplied: 'Corrección realizada', group: 'Grupo de causa raíz', description: 'Causa raíz',
+  correctionApplied: 'Corrección realizada', providerServiceNumber: 'Ticket del proveedor', group: 'Grupo de causa raíz', description: 'Causa raíz',
 }
 
 export function formatValue(field: string, value: unknown): string {

@@ -1,6 +1,7 @@
 import { currentUser } from './currentAnalyst'
 import type { UpdateResult } from './repositoryTypes'
 import { FIELD_LABELS, formatValue } from './caseFields'
+import { statusFromManagement } from './demoCatalogs'
 import type {
   CaseDateValue,
   CaseHistoryChange,
@@ -82,7 +83,7 @@ export function getAssignedCases(): SupportCase[] {
   return demoAssignedCases.filter((supportCase) => supportCase.operations?.owner === currentUser.name)
 }
 
-const SECTIONS = ['operations', 'dates', 'results', 'rootCause'] as const
+const SECTIONS = ['identifiers', 'operations', 'dates', 'results', 'rootCause'] as const
 type Section = (typeof SECTIONS)[number]
 
 /**
@@ -105,7 +106,7 @@ function writeStored(supportCase: SupportCase) {
   try {
     const stored = readStored()
     stored[supportCase.id] = {
-      operations: supportCase.operations, dates: supportCase.dates, results: supportCase.results,
+      identifiers: supportCase.identifiers, operations: supportCase.operations, dates: supportCase.dates, results: supportCase.results,
       rootCause: supportCase.rootCause, history: supportCase.history,
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
@@ -127,11 +128,11 @@ const nowIso = () => new Date().toISOString() as ISODateTime
  * - closedAt: set when the case status becomes "Cerrada"; cleared if a closed case is reopened.
  */
 function withAutomaticDates(supportCase: SupportCase, updates: CaseManagementUpdate, at: CaseDateValue): CaseManagementUpdate {
-  const closedNow = updates.operations?.caseStatus === 'Cerrada'
-  const wasClosed = supportCase.operations?.caseStatus === 'Cerrada'
+  const closedNow = updates.operations?.currentManagementStatus === 'Cerrada'
+  const wasClosed = supportCase.operations?.currentManagementStatus === 'Cerrada'
   const dates = { ...updates.dates, lastManagedAt: at }
   if (closedNow && !supportCase.dates?.closedAt) dates.closedAt = at
-  else if (wasClosed && updates.operations?.caseStatus !== undefined && !closedNow) dates.closedAt = undefined
+  else if (wasClosed && updates.operations?.currentManagementStatus !== undefined && !closedNow) dates.closedAt = undefined
   return { ...updates, dates }
 }
 
@@ -141,6 +142,7 @@ function diffUpdates(supportCase: SupportCase, updates: CaseManagementUpdate): C
     const next: Record<string, unknown> = { ...updates[section] }
     const current: Record<string, unknown> = { ...supportCase[section] }
     for (const field of Object.keys(next)) {
+      if (field === 'id') continue
       if (JSON.stringify(next[field]) === JSON.stringify(current[field])) continue
       changes.push({ field, label: FIELD_LABELS[field] ?? field, from: formatValue(field, current[field]), to: formatValue(field, next[field]) })
     }
@@ -184,6 +186,8 @@ export function updateCaseOperations(
 
   const updated: SupportCase = {
     ...current,
+    status: statusFromManagement(merged.operations?.currentManagementStatus ?? current.operations?.currentManagementStatus) ?? current.status,
+    identifiers: { ...current.identifiers, ...merged.identifiers },
     operations: { ...current.operations, ...merged.operations },
     dates: { ...current.dates, ...merged.dates },
     results: { ...current.results, ...merged.results },

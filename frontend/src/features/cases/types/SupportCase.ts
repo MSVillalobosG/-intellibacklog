@@ -58,6 +58,7 @@ export type CaseOperations = {
 
 /** Editable subset submitted by the case-management section. */
 export type CaseManagementUpdate = {
+  identifiers?: Pick<ExternalCaseIdentifiers, 'providerServiceNumber'>
   operations?: Partial<Pick<
     CaseOperations,
     | 'owner'
@@ -113,6 +114,8 @@ export type CaseResults = {
 
 /** Excel CAUSA RAIZ GRUPO and CAUSA RAIZ. */
 export type CaseRootCause = {
+  /** Catalog entry (Supabase). Required to close a case. */
+  id?: string
   group?: string
   description?: string
 }
@@ -150,6 +153,8 @@ export type SupportCase = {
   identifiers?: ExternalCaseIdentifiers
   /** Excel APLICACIÓN and ASUNTO DEL CASO. */
   application?: string
+  /** Catalog id of the application; root causes are offered per application. */
+  applicationId?: string
   subject?: string
   /** Normalized list status retained for compatibility with the current UI. */
   status: CaseStatus

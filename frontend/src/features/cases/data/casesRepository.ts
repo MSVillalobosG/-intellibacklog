@@ -5,7 +5,10 @@ import {
 import { currentUser } from './currentAnalyst'
 import { isSupabaseConfigured } from '../../../lib/supabase'
 import { supabaseCasesRepository } from './supabaseCasesRepository'
-import type { ActivityItem, CasesRepository } from './repositoryTypes'
+import { demoCatalogs, demoRootCauses } from './demoCatalogs'
+import { missingForClosure } from './caseRules'
+import type { ISODateTime } from '../types/SupportCase'
+import type { ActivityItem, CaseAction, CasesRepository } from './repositoryTypes'
 
 /** Demo adapter: in-memory records persisted in this browser's localStorage (not a real database). */
 const demoCasesRepository: CasesRepository = {
@@ -19,6 +22,37 @@ const demoCasesRepository: CasesRepository = {
 
   async updateOperations(caseId, updates) {
     return updateDemoCaseOperations(caseId, updates, currentUser.name)
+  },
+
+  async getCatalogs() {
+    return demoCatalogs
+  },
+
+  async getRootCauses() {
+    return demoRootCauses
+  },
+
+  async runAction(caseId, action: CaseAction) {
+    const now = new Date().toISOString() as ISODateTime
+    const actor = currentUser.name
+    switch (action.type) {
+      case 'note': return updateDemoCaseOperations(caseId, { operations: { observations: action.text } }, actor)
+      case 'status': return updateDemoCaseOperations(caseId, { operations: { currentManagementStatus: action.status } }, actor)
+      case 'provider_escalation':
+        return updateDemoCaseOperations(caseId, { identifiers: { providerServiceNumber: action.ticket }, operations: { currentManagementStatus: 'Escalado Al Proveedor' } }, actor)
+      case 'provider_response': return updateDemoCaseOperations(caseId, { dates: { lastProviderResponseAt: now } }, actor)
+      case 'n3': return updateDemoCaseOperations(caseId, { operations: { escalatedToN3: true }, dates: { escalatedToN3At: now } }, actor)
+      case 'close': {
+        const f = action.fields
+        const missing = missingForClosure({ ...f, rootCauseId: f.rootCause.id })
+        if (missing.length > 0) throw new Error(`No se puede cerrar el caso. Falta: ${missing.join(', ')}.`)
+        return updateDemoCaseOperations(caseId, {
+          operations: { currentManagementStatus: 'Cerrada', errorType: f.errorType, customerAffected: f.customerAffected },
+          results: { causedOutage: f.causedOutage, outageMinutes: f.causedOutage ? f.outageMinutes : undefined, correctionApplied: f.correctionApplied, resolvedOnFirstDelivery: f.resolvedOnFirstDelivery },
+          rootCause: { id: f.rootCause.id, group: f.rootCause.group, description: f.rootCause.label },
+        }, actor)
+      }
+    }
   },
 
   async getRecentActivity(_scope, limit = 200) {

@@ -98,3 +98,24 @@ Aprobada con las decisiones de arriba.
 **Pendiente**
 - El mapeo de la causa raíz del histórico (texto original → catálogo) se hace en la migración del histórico (Fase 6); la hoja CASOS trae textos que casi nunca coinciden con «Causa Final» (533 de 1.641).
 - Pantalla de administración de catálogos: Fase 8.
+
+## Fase 3 — Ficha del caso y acciones del analista
+
+**Qué se hizo**
+- Encabezado de la ficha con 8 datos: aplicación, ticket del proveedor, usuario afectado, prioridad, estado de gestión, **estado en Helpeople**, **plazo con semáforo** (vencido / vence hoy / vence en 2 días / al día) y responsable.
+- Barra de **acciones rápidas** (`CaseActionsBar`): agregar novedad (máx. 1.000 caracteres), cambiar estado, escalar al proveedor (exige ticket), respuesta del proveedor (solo si está escalado), escalar a N3 (una sola vez) y cerrar caso. Cada botón deshabilitado explica por qué (tooltip).
+- **Asistente de cierre**: lista en vivo qué falta (regla 5), con tipo de error, causa raíz del catálogo de la aplicación (buscador agrupado por Tecnológico / No tecnológico) y los campos Sí/No; no deja cerrar hasta completarlos y muestra tal cual el mensaje si la base rechaza el cierre.
+- Pestañas **Gestión** (formulario) e **Historial** (línea de tiempo con autor, fecha y valores anterior/nuevo).
+- Formulario de gestión adaptado: estados y tipos de error salen del catálogo (ya no se agregan a mano); campos calculados (fechas, tiempo de solución, proveedor, N3, grupo de causa raíz, estado en Helpeople) son de solo lectura; ticket del proveedor y causa raíz del catálogo son editables. El formulario envía solo lo que cambió.
+- Reglas puras en `caseRules.ts` (cierre, semáforo con día de Bogotá, tiempo de solución) con **11 pruebas unitarias** (`pnpm test` en `frontend`, Vitest como devDependency nueva).
+- Repositorio: `getCatalogs`, `getRootCauses` y `runAction` (Supabase y demostración). El modo demostración sigue funcionando con las mismas acciones, estados del catálogo y 4 causas raíz ficticias.
+- Permisos de interfaz nuevos en `roles.ts`. El líder (`cases.manage.team`) edita cualquier caso; el analista solo los suyos y abiertos (la base lo exige también).
+
+**Archivos**: nuevos `CaseActionsBar.tsx`, `CaseTimeline.tsx`, `caseRules.ts`, `caseRules.test.ts`, `demoCatalogs.ts`; modificados `CaseDetailPage.tsx`, `CaseManagementForm.tsx` (reescrito sobre los mismos componentes visuales), `casesRepository.ts`, `supabaseCasesRepository.ts`, `demoAssignedCasesRepository.ts`, `repositoryTypes.ts`, `SupportCase.ts`, `caseDisplay.ts`, `caseFields.ts`, `roles.ts`, `package.json`.
+
+**Pruebas**: `pnpm test` 11/11; `eslint`, `tsc -b` y `vite build` sin errores. Navegador (Playwright con scripts temporales, aún no están en el repositorio; se consolidan en la Fase 8): modo demostración 20/20 (novedad, escalamientos, asistente de cierre, historial y persistencia tras recargar) y modo Supabase **simulado por HTTP** 8/8 (las acciones llaman a los procedimientos correctos, el ticket se guarda antes del estado, el rechazo de la base se muestra y guardar envía solo los campos cambiados). Eso valida el código del cliente, no el servicio real.
+
+**Pendiente / notas**
+- `caseManagementCatalogs.ts` quedó **sin uso** (los catálogos ahora vienen de la base). Propongo eliminarlo; no lo borré porque pediste confirmación antes de borrar archivos.
+- Reabrir y anular desde la interfaz (solo líder): Fase 5. La edición de la gestión por el líder funciona en la ficha, pero su vista de equipo y la reasignación llegan en la Fase 5.
+- Si el caso no tiene aplicación, la lista de causas raíz queda vacía y el cierre no es posible (la base lo exige); un caso sin aplicación se corrige con el líder.

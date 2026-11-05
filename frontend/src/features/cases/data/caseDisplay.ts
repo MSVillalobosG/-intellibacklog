@@ -25,3 +25,14 @@ export function sortValue(supportCase: SupportCase, key: SortKey): string | numb
     case 'lastManagedAt': return supportCase.dates?.lastManagedAt ?? ''
   }
 }
+
+/** Date or date-time in Bogotá time; a date-only value never gets an invented time. */
+export function formatDateTime(value?: string): string {
+  if (!value) return 'No disponible'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const day = date.toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })
+  return value.includes('T')
+    ? `${day} ${date.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Bogota' })}`
+    : day
+}
