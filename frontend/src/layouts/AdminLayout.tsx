@@ -27,6 +27,9 @@ import HourglassEmptyOutlinedIcon from '@mui/icons-material/HourglassEmptyOutlin
 import TrendingUpOutlinedIcon from '@mui/icons-material/TrendingUpOutlined'
 import TaskAltOutlinedIcon from '@mui/icons-material/TaskAltOutlined'
 import { caseViews, getView, parseView, type CaseViewId } from '../features/cases/data/caseViews'
+import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined'
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined'
+import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
 import { casesRepository } from '../features/cases/data/casesRepository'
 
 const drawerWidth = 272
@@ -64,6 +67,14 @@ function buildNavigation(isTeam: boolean): NavGroup[] {
       items: [{ label: isTeam ? 'Trazabilidad del equipo' : 'Trazabilidad de mis casos', icon: <HistoryOutlinedIcon />, to: '/activity', permissions: auditPermissions }],
     },
     {
+      title: 'Líder',
+      items: [
+        { label: 'Tablero', icon: <InsightsOutlinedIcon />, to: '/dashboard', permissions: ['cases.read.team'] },
+        { label: 'Vista completa', icon: <TableChartOutlinedIcon />, to: '/full', permissions: ['cases.read.team'] },
+        { label: 'Inconsistencias', icon: <ReportProblemOutlinedIcon />, to: '/inconsistencies', permissions: ['cases.read.team'] },
+      ],
+    },
+    {
       title: 'Administración',
       items: [{ label: 'Gestión de usuarios', icon: <GroupOutlinedIcon />, to: '/admin/users', permissions: ['users.manage'] }],
     },
@@ -81,6 +92,9 @@ function getModuleHeading(pathname: string, viewParam: string | null, isTeam: bo
   }
   if (pathname === '/activity') return { title: 'Trazabilidad', description: 'Eventos registrados en la base de datos para los casos que puedes consultar' }
   if (pathname === '/admin/users') return { title: 'Gestión de usuarios', description: 'Crea cuentas, asigna roles y activa o desactiva usuarios' }
+  if (pathname === '/dashboard') return { title: 'Tablero', description: 'Indicadores de la operación del equipo, calculados en la base de datos' }
+  if (pathname === '/full') return { title: 'Vista completa', description: 'Todos los casos con las columnas del Excel original' }
+  if (pathname === '/inconsistencies') return { title: 'Inconsistencias', description: 'Casos que necesitan revisión del líder' }
   if (pathname === '/profile') return { title: 'Perfil', description: 'Datos de tu cuenta y tus permisos' }
   const view = getView(parseView(viewParam))
   return { title: view.id === 'todos' && isTeam ? 'Bandeja del equipo' : view.title, description: view.description }

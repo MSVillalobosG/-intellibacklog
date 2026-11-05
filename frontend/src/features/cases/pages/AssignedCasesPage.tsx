@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Alert, Box, Button, Chip, CircularProgress, Drawer, Paper, Typography, useMediaQuery } from '@mui/material'
+import ReassignDialog from '../../leader/ReassignDialog'
 import AssignedCasesFilters from '../components/AssignedCasesFilters'
 import AssignedCasesTable from '../components/AssignedCasesTable'
 import CaseContextPanel from '../components/CaseContextPanel'
@@ -24,6 +25,8 @@ function AssignedCasesPage() {
   const [page, setPage] = useState(0)
   const [rowsPerPage, setRowsPerPage] = useState(10)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [reassignOpen, setReassignOpen] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const wideScreen = useMediaQuery('(min-width:1280px)')
 
   const view = getView(parseView(searchParams.get('view')))
@@ -135,11 +138,14 @@ function AssignedCasesPage() {
             {selectedIds.length > 0 && (
               <span className="flex items-center gap-2">
                 {selectedIds.length} {selectedIds.length === 1 ? 'seleccionado' : 'seleccionados'}
+                {can('cases.assign') && <Button size="small" variant="outlined" onClick={() => setReassignOpen(true)}>Reasignar</Button>}
                 <Button size="small" onClick={() => setSelectedIds([])}>Quitar selección</Button>
               </span>
             )}
           </Box>
         </Paper>
+
+        {notice && <Alert severity="success" role="status" onClose={() => setNotice(null)}>{notice}</Alert>}
 
         {loading ? (
           <Paper variant="outlined" className="flex items-center justify-center gap-3 rounded-xl px-5 py-12 text-muted" role="status"><CircularProgress size={22} />Cargando casos…</Paper>
@@ -172,6 +178,8 @@ function AssignedCasesPage() {
           </Paper>
         )}
       </Box>
+
+      <ReassignDialog open={reassignOpen} caseIds={selectedIds} onClose={() => setReassignOpen(false)} onDone={(message) => { setNotice(message); setSelectedIds([]); refresh() }} />
 
       {wideScreen ? (
         activeCase && (

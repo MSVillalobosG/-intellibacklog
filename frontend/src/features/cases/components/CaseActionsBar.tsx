@@ -6,6 +6,8 @@ import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
+import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined'
+import ReplayIcon from '@mui/icons-material/Replay'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import {
   Alert, Autocomplete, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem,
@@ -16,7 +18,7 @@ import { closureRequirements, type ClosureDraft } from '../data/caseRules'
 import type { SupportCase } from '../types/SupportCase'
 
 const NOTE_MAX = 1000
-type ActionKey = 'note' | 'status' | 'provider_escalation' | 'provider_response' | 'n3' | 'close'
+type ActionKey = 'note' | 'status' | 'provider_escalation' | 'provider_response' | 'n3' | 'close' | 'reopen' | 'void'
 type Tri = 'yes' | 'no' | ''
 const toBool = (value: Tri) => (value === '' ? undefined : value === 'yes')
 const toTri = (value?: boolean): Tri => (value === undefined ? '' : value ? 'yes' : 'no')
@@ -26,15 +28,19 @@ type CaseActionsBarProps = {
   catalogs?: CaseCatalogs
   /** The user may act on this case (owner of an open case, or a leader). */
   canEdit: boolean
+  /** Leaders only (permissions cases.reopen / cases.void); both ask for a reason. */
+  canReopen?: boolean
+  canVoid?: boolean
   /** Runs the action; rejects with a message that is safe to show. */
   onAction: (action: CaseAction) => Promise<void>
   loadRootCauses: () => Promise<RootCauseOption[]>
 }
 
-function CaseActionsBar({ supportCase, catalogs, canEdit, onAction, loadRootCauses }: CaseActionsBarProps) {
+function CaseActionsBar({ supportCase, catalogs, canEdit, canReopen = false, canVoid = false, onAction, loadRootCauses }: CaseActionsBarProps) {
   const [active, setActive] = useState<ActionKey | null>(null)
   const status = supportCase.operations?.currentManagementStatus ?? ''
-  const closed = catalogs?.managementStatuses.some((s) => s.name === status && s.isClosing) ?? status === 'Cerrada'
+  const voided = supportCase.status === 'Anulado'
+  const closed = voided || (catalogs?.managementStatuses.some((s) => s.name === status && s.isClosing) ?? status === 'Cerrada')
   const escalatedToProvider = status === 'Escalado Al Proveedor'
   const n3Done = supportCase.operations?.escalatedToN3 === true
   // Dialogs that start from the case data are rebuilt after every saved change.
@@ -47,6 +53,8 @@ function CaseActionsBar({ supportCase, catalogs, canEdit, onAction, loadRootCaus
     { key: 'provider_response', label: 'Respuesta del proveedor', icon: <MarkEmailReadOutlinedIcon />, disabledReason: !escalatedToProvider ? 'Solo aplica cuando el caso está escalado al proveedor.' : undefined },
     { key: 'n3', label: 'Escalar a N3', icon: <TrendingUpIcon />, disabledReason: closed ? 'El caso está cerrado.' : n3Done ? 'Ya fue escalado a N3.' : undefined },
     { key: 'close', label: 'Cerrar caso', icon: <FlagOutlinedIcon />, disabledReason: closed ? 'El caso ya está cerrado.' : undefined },
+    ...(canReopen ? [{ key: 'reopen' as const, label: 'Reabrir caso', icon: <ReplayIcon />, disabledReason: voided ? 'El caso está anulado.' : !closed ? 'Solo se reabren casos cerrados.' : undefined }] : []),
+    ...(canVoid ? [{ key: 'void' as const, label: 'Anular caso', icon: <BlockOutlinedIcon />, disabledReason: voided ? 'El caso ya está anulado.' : undefined }] : []),
   ]
 
   return (
@@ -86,6 +94,10 @@ function CaseActionsBar({ supportCase, catalogs, canEdit, onAction, loadRootCaus
         text="Se marcará el caso como escalado a N3 y se guardará la fecha automáticamente. Esta acción no se puede revertir."
         confirmLabel="Escalar a N3" action={{ type: 'n3' }} onAction={onAction}
       />
+      <ReasonDialog key={`reopen-${historyKey}`} open={active === 'reopen'} onClose={() => setActive(null)} title="Reabrir caso" confirmLabel="Reabrir caso"
+        text="El caso vuelve a «Diagnostico SN2». El cierre anterior queda guardado en el historial junto con el motivo." make={(reason) => ({ type: 'reopen', reason })} onAction={onAction} />
+      <ReasonDialog key={`void-${historyKey}`} open={active === 'void'} onClose={() => setActive(null)} title="Anular caso" confirmLabel="Anular caso"
+        text="Un caso anulado no se puede editar ni vuelve a las bandejas. El motivo queda en el historial." make={(reason) => ({ type: 'void', reason })} onAction={onAction} />
       <CloseDialog key={`close-${historyKey}`} open={active === 'close'} onClose={() => setActive(null)} onAction={onAction} supportCase={supportCase} catalogs={catalogs} loadRootCauses={loadRootCauses} />
     </Box>
   )
@@ -170,6 +182,16 @@ function ProviderEscalationDialog({ open, onClose, onAction, ticket }: DialogPro
       onConfirm={() => onAction({ type: 'provider_escalation', ticket: value.trim() })}>
       <TextField autoFocus fullWidth required label="Ticket del proveedor (Helpdesk proveedor)" value={value} onChange={(e) => setValue(e.target.value)} />
       <Typography className="text-xs text-slate-500">El proveedor se asigna solo según la aplicación del caso. Sin ticket no se puede escalar.</Typography>
+    </ActionDialog>
+  )
+}
+
+function ReasonDialog({ open, onClose, title, text, confirmLabel, make, onAction }: DialogProps & { title: string; text: string; confirmLabel: string; make: (reason: string) => CaseAction }) {
+  const [reason, setReason] = useState('')
+  return (
+    <ActionDialog open={open} title={title} onClose={onClose} confirmLabel={confirmLabel} canConfirm={reason.trim().length >= 5} onConfirm={() => onAction(make(reason.trim()))}>
+      <Typography className="text-sm text-slate-700">{text}</Typography>
+      <TextField autoFocus multiline minRows={3} fullWidth required label="Motivo (mínimo 5 caracteres)" value={reason} onChange={(e) => setReason(e.target.value)} />
     </ActionDialog>
   )
 }

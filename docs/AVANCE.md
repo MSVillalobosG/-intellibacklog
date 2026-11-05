@@ -138,3 +138,26 @@ Aprobada con las decisiones de arriba.
 - `caseIndicators.ts` quedó **sin uso**; propongo eliminarlo junto con `caseManagementCatalogs.ts` (esperando tu confirmación).
 - La prueba de rendimiento con 20.000 casos se hará en la Fase 8 (requiere el volumen cargado).
 - La búsqueda usa `ilike`; con muchos casos conviene un índice `pg_trgm`, que se evaluará con el volumen real.
+
+## Fase 5 — Herramientas del líder
+
+**Qué se hizo**
+- Migración `20261105030000_herramientas_lider.sql` (todo `security invoker`, respeta la RLS):
+  - **Vista `case_full`**: las 26 columnas del Excel y las nuevas, planas. «ESTADO» se unifica con «ESTADO CASO» y conserva el valor original de Base SN1 cuando se importe (`helpeople_requests.order_status`).
+  - **Vista `case_inconsistencies`** (regla 9, una fila por caso y motivo, con umbrales de `app_parameters`): cerrado↔abierto/suspendido en Helpeople (ambos sentidos), cerrado sin causa raíz, cierre incompleto, causa sin mapear, estado inferido en migración, abierto sin gestión, escalado al proveedor sin respuesta, vencido y abierto, y **sin responsable** (decisión 3).
+  - **Función `dashboard_metrics`**: abiertos, vencen hoy o mañana, vencidos, cerrados en el mes, % SLA, % primera entrega, % tecnológico / no tecnológico, % cerrados sin causa raíz, casos que afectaron al cliente, minutos de indisponibilidad, carga por analista, casos por aplicación, top 10 causas raíz y tendencia mensual. Filtros por fecha de recepción, aplicación y analista; los anulados no cuentan.
+  - **Función `list_assignable_analysts`** (solo con permiso de asignar).
+- Pantallas del líder, con menú propio (grupo «Líder») y rutas protegidas por permiso: **Tablero** (gráficos con paleta validada, cada uno con su tabla «Ver datos»), **Vista completa** (columnas del Excel con sus nombres y orden, filtros por columna —texto, Sí/No y rangos de fecha—, búsqueda global, orden y paginación en el servidor, columnas ocultables y recordadas) e **Inconsistencias** (filtro por motivo, búsqueda, acceso directo a cada caso).
+- **Reasignar** uno o varios casos (desde la bandeja del equipo y desde Inconsistencias) en una sola petición; la base registra un evento por caso.
+- **Reabrir y anular** con motivo (≥ 5 caracteres) desde la ficha, solo con los permisos `cases.reopen` y `cases.void`; el cierre anterior queda en el historial.
+- Menú según el rol: analista (sus bandejas y trazabilidad), líder (bandeja del equipo, trazabilidad del equipo, tablero, vista completa, inconsistencias), administrador (solo usuarios y perfil). Decisión 9 mantenida: el administrador no ve casos.
+
+**Archivos**: `supabase/migrations/20261105030000_herramientas_lider.sql`, `supabase/tests/catalog-seed-test.mjs`, `supabase/README.md`; frontend `features/leader/{columns.ts, leaderService.ts, DashboardPage.tsx, FullViewPage.tsx, InconsistenciesPage.tsx, ReassignDialog.tsx}`, `App.tsx`, `AdminLayout.tsx`, `CaseActionsBar.tsx`, `CaseDetailPage.tsx`, `AssignedCasesPage.tsx`, `repositoryTypes.ts`, `supabaseCasesRepository.ts`, `casesRepository.ts`.
+
+**Pruebas**: `pnpm test:db` 130/130 + 44/44 (inconsistencias por motivo sobre los 40 casos demo, umbral configurable, tablero con sus cifras, filtros por aplicación y fechas, vista completa y analistas asignables; un analista no lista analistas y el tablero solo le muestra lo suyo); `pnpm test` 11/11; `eslint`, `tsc -b` y `vite build` sin errores. Navegador con Supabase **simulado por HTTP** (líder) 15/15: menú, tablero con filtros como parámetros de la función, filtro por motivo, reasignación en lote (`owner_id` en un solo PATCH), columnas del Excel en orden, filtros por columna enviados al servidor, ocultar columnas, reabrir con motivo. Revisé el tablero en una captura. Esto valida el cliente, no el servicio real.
+
+**Pendiente / notas**
+- La exportación a Excel (botón en la vista completa y el tablero) es la Fase 7.
+- «Crear caso» manual por el líder (permiso `cases.create`) no tiene pantalla; los casos entran por importación (Fase 6) o, más adelante, por correo.
+- «Próximo a vencer» del tablero usa «hoy o mañana» (según C.6); el semáforo de las bandejas usa hoy / 2 días (regla 10).
+- `Gestión de usuarios` (administrador) no cambió; catálogos y parámetros se administran en la Fase 8.

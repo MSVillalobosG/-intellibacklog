@@ -54,6 +54,7 @@ for (const [i, k] of ['a', 'b'].entries()) {
   const id = `00000000-0000-0000-0000-00000000000${k}`
   await db.query(`insert into auth.users values ($1,$2)`, [id, `analista${i + 1}@ejemplo.com`])
   await db.query(`insert into public.profiles (id, username, full_name, email) values ($1,$2,$3,$4)`, [id, `analista-${i + 1}`, `Analista Demo ${i + 1}`, `analista${i + 1}@ejemplo.com`])
+  await db.query(`insert into public.user_roles select $1, id from public.roles where code='ANALYST_N2'`, [id])
 }
 const seed = readFileSync(path.join(dir, '../seed_demo_cases.sql'), 'utf8')
 await db.exec(seed)
@@ -79,6 +80,43 @@ check('el historial solo tiene eventos reales (creación y asignación), sin eve
 check('la marca de importación queda apagada en todos los casos', (await n(`c.import_bypass`)) === 0)
 await db.exec(seed)
 check('el seed es idempotente: volver a ejecutarlo no duplica casos', (await n(`c.is_demo`)) === 40)
+
+console.log('\n# Herramientas del líder sobre los casos de demostración')
+const LEADER = '00000000-0000-0000-0000-00000000000c'
+await db.query(`insert into auth.users values ($1,'lider@ejemplo.com')`, [LEADER])
+await db.query(`insert into public.profiles (id, username, full_name, email) values ($1,'lider','Líder Demo','lider@ejemplo.com')`, [LEADER])
+await db.query(`insert into public.user_roles select $1, id from public.roles where code='LEADER_N2'`, [LEADER])
+async function asLeader(sql, params = []) {
+  await db.exec('set role authenticated')
+  await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [LEADER])
+  try { return (await db.query(sql, params)).rows } finally { await db.exec('reset role') }
+}
+const reasons = async (code) => (await asLeader(`select count(*)::int n from public.case_inconsistencies where reason_code=$1`, [code]))[0].n
+check('inconsistencia: cerrado en la plataforma y abierto/suspendido en Helpeople (2)', (await reasons('cerrado_helpeople_abierto')) === 2)
+check('inconsistencia: abierto en la plataforma y cerrado en Helpeople (2)', (await reasons('abierto_helpeople_cerrado')) === 2)
+check('inconsistencia: cerrado sin causa raíz (3) y con cierre incompleto (1)', (await reasons('cerrado_sin_causa_raiz')) === 3 && (await reasons('cierre_incompleto')) === 1)
+check('inconsistencia: abiertos vencidos (3), sin gestión (más de 5 días) y sin responsable (2)', (await reasons('vencido_abierto')) === 3 && (await reasons('sin_gestion')) >= 2 && (await reasons('sin_dueno')) === 2)
+check('inconsistencia: escalado al proveedor sin respuesta reciente (2)', (await reasons('proveedor_sin_respuesta')) === 2)
+check('los casos anulados no aparecen en inconsistencias', (await asLeader(`select count(*)::int n from public.case_inconsistencies where request_id = 'DEMO-2026-040'`))[0].n === 0)
+await db.query(`update public.app_parameters set value='30' where key='days_without_management'`)
+check('el umbral de días sin gestión sale de los parámetros', (await reasons('sin_gestion')) === 0)
+await db.query(`update public.app_parameters set value='5' where key='days_without_management'`)
+const m = (await asLeader(`select public.dashboard_metrics() as m`))[0].m
+check('tablero: abiertos, vencidos y cerrados', m.open === 20 && m.overdue === 3 && m.closed === 19, JSON.stringify(m))
+check('tablero: primera entrega, grupos de causa raíz y sin causa raíz', m.first_delivery_pct !== null && m.technological_pct !== null && Math.round(m.without_root_cause_pct) === 16, JSON.stringify(m))
+check('tablero: afectaciones al cliente e indisponibilidad', m.customer_affected === 2 && Number(m.outage_minutes) === 65, JSON.stringify(m))
+check('tablero: carga por analista, casos por aplicación, top causas y tendencia', m.load_by_analyst.length >= 2 && m.by_application.length >= 15 && m.top_root_causes.length > 0 && m.monthly_trend.length > 0)
+const f = (await asLeader(`select public.dashboard_metrics(null, null, 'GESTOR', null) as m`))[0].m
+check('tablero: el filtro por aplicación se aplica en la base', f.by_application.length === 1 && f.by_application[0].name === 'GESTOR')
+check('tablero: el filtro por fechas se aplica en la base', (await asLeader(`select public.dashboard_metrics('2000-01-01', '2000-12-31', null, null) as m`))[0].m.open === 0)
+check('vista completa: 40 casos con las columnas del Excel', (await asLeader(`select count(*)::int n from public.case_full where request_id like 'DEMO-%'`))[0].n === 40)
+check('analistas asignables: solo analistas activos del área', (await asLeader(`select count(*)::int n from public.list_assignable_analysts()`))[0].n === 2)
+await db.exec('set role authenticated'); await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, ['00000000-0000-0000-0000-00000000000a'])
+const noList = await db.query(`select count(*)::int n from public.list_assignable_analysts()`).then((r) => r.rows[0].n, () => -1)
+const noMetrics = await db.query(`select public.dashboard_metrics() as m`).then((r) => r.rows[0].m.open, () => -1)
+await db.exec('reset role')
+const ownOpen = (await one(`select count(*)::int n from public.cases where owner_id = '00000000-0000-0000-0000-00000000000a' and status in ('Asignado','En gestión','Pendiente de tercero','Escalado')`)).n
+check('un analista no puede listar analistas y el tablero solo le muestra lo suyo', noList === 0 && noMetrics === ownOpen && ownOpen > 0 && ownOpen < 20, `${noList} ${noMetrics} ${ownOpen}`)
 
 console.log(failures === 0 ? `\nTodas las comprobaciones pasaron (${total}).` : `\n${failures} de ${total} comprobación(es) fallaron.`)
 process.exit(failures === 0 ? 0 : 1)

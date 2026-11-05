@@ -66,6 +66,9 @@ export type CaseAction =
   | { type: 'provider_response' }
   | { type: 'n3' }
   | { type: 'close'; fields: ClosureFields }
+  /** Leader only: both need a reason (at least 5 characters). */
+  | { type: 'reopen'; reason: string }
+  | { type: 'void'; reason: string }
 
 /** Data access used by the pages. Methods are async so the Supabase adapter can replace the demo one. */
 export type CasesRepository = {

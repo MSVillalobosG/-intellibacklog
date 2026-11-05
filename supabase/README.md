@@ -7,7 +7,7 @@
 4. En **Authentication → Providers → Email** deja activado el correo y **desactiva "Allow new users to sign up"** (sin registro público).
 
 ## 2. Ejecutar la migración
-- Panel web: **SQL Editor** → ejecuta, **en este orden**, los archivos de `supabase/migrations/`: `20261028000000_init_intellibacklog.sql`, `20261105000000_modelo_n2.sql` y `20261105010000_catalogo_base.sql` (catálogo de aplicaciones, proveedores y 903 causas raíz; es idempotente). El tercero está generado desde el Excel con `python3 -I supabase/scripts/generar_catalogo.py "exel/Backlog Soporte Aplicaciones (1).xlsx"`; no lo edites a mano. Después ejecuta `20261105020000_vistas_analista.sql` (vista `case_list` de las bandejas).
+- Panel web: **SQL Editor** → ejecuta, **en este orden**, los archivos de `supabase/migrations/`: `20261028000000_init_intellibacklog.sql`, `20261105000000_modelo_n2.sql` y `20261105010000_catalogo_base.sql` (catálogo de aplicaciones, proveedores y 903 causas raíz; es idempotente). El tercero está generado desde el Excel con `python3 -I supabase/scripts/generar_catalogo.py "exel/Backlog Soporte Aplicaciones (1).xlsx"`; no lo edites a mano. Después ejecuta `20261105020000_vistas_analista.sql` (vista `case_list` de las bandejas) y `20261105030000_herramientas_lider.sql` (inconsistencias, tablero, vista completa y analistas asignables).
 - O con la CLI: `supabase link --project-ref <ref>` y `supabase db push`.
 
 ## 3. Crear el primer administrador

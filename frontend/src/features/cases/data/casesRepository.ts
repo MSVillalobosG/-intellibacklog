@@ -100,6 +100,9 @@ const demoCasesRepository: CasesRepository = {
         return updateDemoCaseOperations(caseId, { identifiers: { providerServiceNumber: action.ticket }, operations: { currentManagementStatus: 'Escalado Al Proveedor' } }, actor)
       case 'provider_response': return updateDemoCaseOperations(caseId, { dates: { lastProviderResponseAt: now } }, actor)
       case 'n3': return updateDemoCaseOperations(caseId, { operations: { escalatedToN3: true }, dates: { escalatedToN3At: now } }, actor)
+      case 'reopen':
+      case 'void':
+        throw new Error('Reabrir y anular solo están disponibles para el líder con la base de datos conectada.')
       case 'close': {
         const f = action.fields
         const missing = missingForClosure({ ...f, rootCauseId: f.rootCause.id })

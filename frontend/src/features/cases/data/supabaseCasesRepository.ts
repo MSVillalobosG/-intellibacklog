@@ -368,6 +368,16 @@ export const supabaseCasesRepository: CasesRepository = {
         if (error) fail('No se pudo escalar el caso a N3', error)
         break
       }
+      case 'reopen': {
+        const { error } = await client.rpc('reopen_case', { p_case_id: caseId, p_reason: action.reason })
+        if (error) fail('No se pudo reabrir el caso', error)
+        break
+      }
+      case 'void': {
+        const { error } = await client.rpc('void_case', { p_case_id: caseId, p_reason: action.reason })
+        if (error) fail('No se pudo anular el caso', error)
+        break
+      }
       case 'close': {
         const f = action.fields
         const { data, error } = await client.from('case_management').update({

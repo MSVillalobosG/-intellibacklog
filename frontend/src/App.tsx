@@ -7,6 +7,9 @@ import { AuthProvider } from './features/auth/AuthProvider'
 import LoginPage from './features/auth/LoginPage'
 import ProfilePage from './features/auth/ProfilePage'
 import { HomeRedirect, RequireAuth, RequirePermission } from './features/auth/RequireAuth'
+import DashboardPage from './features/leader/DashboardPage'
+import FullViewPage from './features/leader/FullViewPage'
+import InconsistenciesPage from './features/leader/InconsistenciesPage'
 import UsersPage from './features/users/UsersPage'
 
 function App() {
@@ -23,6 +26,11 @@ function App() {
               </Route>
               <Route element={<RequirePermission permissions={['audit.read.own', 'audit.read.team']} />}>
                 <Route path="activity" element={<TraceabilityPage />} />
+              </Route>
+              <Route element={<RequirePermission permissions={['cases.read.team']} />}>
+                <Route path="dashboard" element={<DashboardPage />} />
+                <Route path="full" element={<FullViewPage />} />
+                <Route path="inconsistencies" element={<InconsistenciesPage />} />
               </Route>
               <Route element={<RequirePermission permissions={['users.manage']} />}>
                 <Route path="admin/users" element={<UsersPage />} />
