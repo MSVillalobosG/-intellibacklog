@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Alert, Box, Button, Chip, CircularProgress, Drawer, Paper, Typography, useMediaQuery } from '@mui/material'
+import ExportButton from '../../export/ExportButton'
 import ReassignDialog from '../../leader/ReassignDialog'
 import AssignedCasesFilters from '../components/AssignedCasesFilters'
 import AssignedCasesTable from '../components/AssignedCasesTable'
@@ -135,6 +136,7 @@ function AssignedCasesPage() {
           />
           <Box className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-sm text-muted" aria-live="polite">
             <span>{total} {total === 1 ? 'caso encontrado' : 'casos encontrados'}</span>
+            {mode === 'supabase' && (can('cases.export.own') || can('cases.export.all')) && <ExportButton source={{ kind: 'inbox', query }} label={scope === 'team' ? 'Exportar casos' : 'Exportar mis casos'} />}
             {selectedIds.length > 0 && (
               <span className="flex items-center gap-2">
                 {selectedIds.length} {selectedIds.length === 1 ? 'seleccionado' : 'seleccionados'}

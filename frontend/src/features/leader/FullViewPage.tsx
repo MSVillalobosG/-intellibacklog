@@ -5,6 +5,7 @@ import {
   TablePagination, TableRow, TableSortLabel, TextField, Typography,
 } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
+import ExportButton from '../export/ExportButton'
 import { CASE_COLUMNS, type ColumnDef } from './columns'
 import { queryFull, type ColumnFilter, type FullQuery } from './leaderService'
 import { formatDateTime } from '../cases/data/caseDisplay'
@@ -98,6 +99,7 @@ function FullViewPage() {
       <Paper variant="outlined" className="rounded-xl p-4 shadow-card">
         <Box className="flex flex-wrap items-center gap-3">
           <TextField size="small" label="Búsqueda global" placeholder="Número, asunto, aplicación, responsable u observación…" value={searchText} onChange={(e) => setSearchText(e.target.value)} className="min-w-[260px] flex-1" />
+          <ExportButton source={{ kind: 'full', query }} />
           <Button startIcon={<ViewColumnOutlinedIcon />} onClick={(e) => setAnchor(e.currentTarget)}>Columnas ({columns.length}/{CASE_COLUMNS.length})</Button>
           <Button color="inherit" disabled={!hasFilters} onClick={() => { setFilters({}); setSearchText(''); setSearch(''); setPage(0) }}>Limpiar filtros</Button>
         </Box>

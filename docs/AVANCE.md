@@ -187,3 +187,20 @@ Aprobada con las decisiones de arriba.
 - «Crear caso desde el reporte» depende de que el usuario de Helpeople coincida con el usuario del perfil del analista.
 - Las 686 causas sin mapear requieren revisión del líder (no hay aún pantalla para enlazarlas una a una; se corrigen desde la ficha eligiendo la causa del catálogo).
 - Cifras de C.1 a actualizar en la especificación: 1.957 casos únicos (1.958 filas), 1.868 cerradas en Helpeople sin la repetida, catálogo de 903 causas reales.
+
+## Fase 7 — Exportación a Excel
+
+**Qué se hizo**
+- Exportación con **ExcelJS** (aprobado) en el navegador, a partir de los datos del propio usuario (RLS aplica): botón «Exportar a Excel» en la **Vista completa** (líder, permiso `cases.export.all`) y «Exportar mis casos» / «Exportar casos» en la bandeja (analista `cases.export.own`; el líder usa la bandeja del equipo). Respeta **todos los filtros de pantalla** y exporta todos los casos que coinciden, no solo la página (lectura por bloques de 1.000, con barra de avance y un máximo de 50.000).
+- Hoja **CASOS**: las 26 columnas con **los mismos nombres y orden del Excel original** y las nuevas (prioridad, usuario afectado, vencimiento, origen) al final; **fechas y números como valores reales** (formato `dd/mm/yyyy hh:mm`; los días migrados sin hora se exportan solo como día); las columnas S/N conservan «Si»/«No» para no romper los informes existentes; encabezado fijo, filtros activos y anchos ajustados.
+- Hoja **Resumen** (opcional, activa por defecto): quién y cuándo generó el archivo, cuántos casos, los filtros usados, los indicadores del tablero y las listas de carga por analista, casos por aplicación y top de causas raíz. Hoja **Historial** (opcional): todos los eventos de los casos exportados con su ID, fecha real, evento, campo, valor anterior y nuevo, descripción y responsable.
+- El nombre del archivo lleva la fecha y hora de Bogotá (`Casos_completo_AAAAMMDD_HHMM.xlsx`).
+
+**Archivos**: `features/export/{excelExport.ts, excelExport.test.ts, columnsForTest.ts, exportService.ts, ExportButton.tsx}`, `FullViewPage.tsx`, `AssignedCasesPage.tsx`.
+
+**Pruebas**: `pnpm test` 26/26 (valores reales de fecha y número, día sin hora, «Si»/«No», anchos, nombre de archivo y un libro completo releído con las 26 columnas en orden, encabezado fijo, filtros y las tres hojas); `eslint`, `tsc -b` y `vite build` sin errores. Navegador (Supabase **simulado por HTTP**, 11/11): se descargó el archivo real y se releyó con ExcelJS —hojas CASOS/Resumen/Historial, orden de columnas, fechas y números reales, filtros de pantalla enviados al servidor— y el analista exportó su bandeja (ids filtrados y datos completos por id).
+
+**Pendiente / notas**
+- Con 20.000 casos la lectura son 20 solicitudes de 1.000 filas y el libro se arma en memoria; no se midió el tiempo ni el consumo reales (Fase 8).
+- La hoja Historial de muchos casos puede ser grande (se lee por bloques de 50 casos).
+- El tablero no tiene botón de exportación propio: sus indicadores van en la hoja Resumen.
