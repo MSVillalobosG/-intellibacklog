@@ -44,7 +44,7 @@ const rowsOf = (r) => r.res?.rows ?? []
 
 // Catálogo ficticio de prueba (la carga real del catálogo es la Fase 2).
 await sudo(`insert into public.providers (name) values ('PROVEEDOR UNO')`)
-await sudo(`insert into public.applications (name, provider_id) values ('APP ALFA', (select id from public.providers limit 1)), ('APP BETA', null)`)
+await sudo(`insert into public.applications (name, provider_id) values ('APP ALFA', (select id from public.providers where name='PROVEEDOR UNO')), ('APP BETA', null)`)
 await sudo(`insert into public.application_aliases (alias, application_id) select 'App-Alfa', id from public.applications where name='APP ALFA'`)
 await sudo(`insert into public.root_cause_catalog (application_id, code, group_name, final_cause)
   select id, 'AL1', 'Tecnológico', 'Falla de aplicación - error de prueba' from public.applications where name='APP ALFA'`)

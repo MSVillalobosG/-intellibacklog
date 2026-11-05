@@ -7,7 +7,7 @@
 4. En **Authentication → Providers → Email** deja activado el correo y **desactiva "Allow new users to sign up"** (sin registro público).
 
 ## 2. Ejecutar la migración
-- Panel web: **SQL Editor** → pega y ejecuta `supabase/migrations/20261028000000_init_intellibacklog.sql`.
+- Panel web: **SQL Editor** → ejecuta, **en este orden**, los archivos de `supabase/migrations/`: `20261028000000_init_intellibacklog.sql`, `20261105000000_modelo_n2.sql` y `20261105010000_catalogo_base.sql` (catálogo de aplicaciones, proveedores y 903 causas raíz; es idempotente). El tercero está generado desde el Excel con `python3 -I supabase/scripts/generar_catalogo.py "exel/Backlog Soporte Aplicaciones (1).xlsx"`; no lo edites a mano.
 - O con la CLI: `supabase link --project-ref <ref>` y `supabase db push`.
 
 ## 3. Crear el primer administrador
@@ -28,10 +28,10 @@ pnpm dev
 Sin esas variables la aplicación arranca en **modo demostración** (datos locales, sin login).
 
 ## 6. Datos de prueba (opcional)
-`supabase/seed_demo_cases.sql` crea 5 casos marcados `is_demo = true` para un analista existente. No son datos productivos.
+`supabase/seed_demo_cases.sql` crea 40 casos ficticios (`is_demo = true`, origen `demo`) para dos analistas existentes (correos `analista1@ejemplo.com` y `analista2@ejemplo.com`; cámbialos en el script). Cubre todos los estados, escalamientos, cierres completos e incompletos e inconsistencias. Es idempotente y no son datos productivos.
 
 ## Pruebas
-- `node supabase/tests/local-rls-test.mjs` (requiere `npm i --no-save @electric-sql/pglite`): aplica la migración en PostgreSQL local con `auth.uid()` simulado y comprueba RLS, triggers y auditoría. **No sustituye** una prueba en un proyecto Supabase real.
+- `pnpm install && pnpm test:db` (desde la raíz): aplica todas las migraciones en PostgreSQL local (PGlite) con `auth.uid()` simulado y comprueba RLS, triggers, reglas de negocio, auditoría, catálogo base y casos de demostración. **No sustituye** una prueba en un proyecto Supabase real.
 
 ## Modelo de seguridad
 - Identidad: siempre `auth.uid()` del JWT; el frontend nunca envía quién es el actor.

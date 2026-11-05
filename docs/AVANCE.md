@@ -82,3 +82,19 @@ Aprobada con las decisiones de arriba.
 - Vista de inconsistencias (regla 9) y tablero: Fase 5. Catálogo de aplicaciones/proveedores/causas raíz: Fase 2 (hoy solo hay estados, tipos de error y parámetros).
 - Tiempo de solución en horario hábil: solo está el modo calendario.
 - Sin ejecutar contra Supabase real.
+
+## Fase 2 — Catálogos y datos de demostración
+
+**Qué se hizo**
+- `supabase/scripts/xlsx_lector.py` (lector .xlsx con biblioteca estándar; nunca abre la hoja oculta de ~680 MB) y `supabase/scripts/generar_catalogo.py`, que genera la migración `20261105010000_catalogo_base.sql`: **7 proveedores, 27 aplicaciones, 3 equivalencias y 903 causas raíz**. Es idempotente (`on conflict do nothing`) y no contiene datos de clientes.
+- Hallazgo: las «905» causas son **903 reales**: la hoja trae 904 filas de datos y una está vacía. 46 filas no tenían «Causa Final» y usan «Causa Raíz Detalle 2» o «Detalle» como respaldo (decisión 7); la fila vacía se reporta como omitida. No hay repetidos por (aplicación, código, causa final).
+- Aplicaciones: el nombre oficial es el de la hoja CASOS. `normalize_text` ya resuelve mayúsculas, tildes, espacios y guiones (ORION/Orion, NEFFI/Neffi, E-TRADING/Etrading/ETRADING, SET-FX/Set Fx); la tabla de equivalencias guarda las que no resuelve sola: Calypso → CALYPSO Corfi, XSTREAM → X-TREAM, LinkWord → LINKWORK. «PIP Corfi» y «SET-FX Corfi» existen como aplicaciones. Proveedores por aplicación según la hoja `parametros` (NASDAQ, ITC, SCRIPTIA, DATA IFX, LINKPORT, IDEA, DAVINCI); las demás se configuran desde administración.
+- `supabase/seed_demo_cases.sql` reescrito: 40 casos ficticios idempotentes (8 estados de gestión, 3 recién asignados, 4 escalados al proveedor, 1 al administrador, 2 a N3, 19 cerrados —16 completos, 3 incompletos—, 15 aplicaciones, 2 sin dueño, 1 anulado, e inconsistencias: cerrado↔abierto/suspendido en ambos sentidos, vencidos abiertos, sin gestión y escalados sin respuesta). El historial solo tiene creación y asignación: no se inventan eventos.
+
+**Archivos**: `supabase/scripts/xlsx_lector.py`, `supabase/scripts/generar_catalogo.py`, `supabase/migrations/20261105010000_catalogo_base.sql`, `supabase/seed_demo_cases.sql`, `supabase/tests/catalog-seed-test.mjs`, `supabase/tests/local-rls-test.mjs`, `supabase/README.md`, `package.json`.
+
+**Pruebas**: `pnpm test:db` → 121/121 (modelo y RLS) + 28/28 (catálogo y demostración), con las tres migraciones aplicadas en orden y el seed ejecutado dos veces.
+
+**Pendiente**
+- El mapeo de la causa raíz del histórico (texto original → catálogo) se hace en la migración del histórico (Fase 6); la hoja CASOS trae textos que casi nunca coinciden con «Causa Final» (533 de 1.641).
+- Pantalla de administración de catálogos: Fase 8.
