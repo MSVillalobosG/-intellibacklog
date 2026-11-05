@@ -33,7 +33,17 @@ const ORIGIN_SOURCE: Record<string, NonNullable<SupportCase['origin']>['source']
 const opt = <T,>(value: T | null | undefined): T | undefined => value ?? undefined
 const date = (value: unknown) => (value ?? undefined) as CaseDateValue | undefined
 
+/** Migrated dates that had no time are stored at 00:00 Bogotá; those cases carry the flag and show only the day (no invented time). */
+function dateOf(value: unknown, dateOnly: boolean): CaseDateValue | undefined {
+  if (dateOnly && typeof value === 'string') {
+    const at = new Date(value)
+    if (!Number.isNaN(at.getTime()) && at.getUTCHours() === 5 && at.getUTCMinutes() === 0 && at.getUTCSeconds() === 0) return at.toISOString().slice(0, 10) as CaseDateValue
+  }
+  return date(value)
+}
+
 function mapCase(row: Row, history?: CaseHistoryEvent[]): SupportCase {
+  const dateOnly = Array.isArray(row.migration_flags) && row.migration_flags.includes('fechas_sin_hora')
   const m: Row = (Array.isArray(row.case_management) ? row.case_management[0] : row.case_management) ?? {}
   return {
     id: row.id,
@@ -54,9 +64,9 @@ function mapCase(row: Row, history?: CaseHistoryEvent[]): SupportCase {
       escalatedToN3: opt(m.escalated_to_n3), priority: opt(m.priority),
     },
     dates: {
-      dueDate: date(row.due_at ?? row.due_date), lastManagedAt: date(m.last_managed_at), lastProviderResponseAt: date(m.last_provider_response_at),
-      escalatedToN3At: date(m.escalated_to_n3_at), receivedByN2At: date(m.received_by_n2_at),
-      firstResponseByN2At: date(m.first_response_by_n2_at), closedAt: date(m.closed_at),
+      dueDate: date(row.due_at ?? row.due_date), lastManagedAt: dateOf(m.last_managed_at, dateOnly), lastProviderResponseAt: dateOf(m.last_provider_response_at, dateOnly),
+      escalatedToN3At: dateOf(m.escalated_to_n3_at, dateOnly), receivedByN2At: dateOf(m.received_by_n2_at, dateOnly),
+      firstResponseByN2At: dateOf(m.first_response_by_n2_at, dateOnly), closedAt: dateOf(m.closed_at, dateOnly),
     },
     results: {
       solutionMinutes: m.solution_minutes == null ? undefined : Number(m.solution_minutes),

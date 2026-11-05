@@ -179,7 +179,7 @@ function AssignedCasesPage() {
         )}
       </Box>
 
-      <ReassignDialog open={reassignOpen} caseIds={selectedIds} onClose={() => setReassignOpen(false)} onDone={(message) => { setNotice(message); setSelectedIds([]); refresh() }} />
+      {reassignOpen && <ReassignDialog open caseIds={selectedIds} onClose={() => setReassignOpen(false)} onDone={(message) => { setNotice(message); setSelectedIds([]); refresh() }} />}
 
       {wideScreen ? (
         activeCase && (

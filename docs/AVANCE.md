@@ -161,3 +161,29 @@ Aprobada con las decisiones de arriba.
 - «Crear caso» manual por el líder (permiso `cases.create`) no tiene pantalla; los casos entran por importación (Fase 6) o, más adelante, por correo.
 - «Próximo a vencer» del tablero usa «hoy o mañana» (según C.6); el semáforo de las bandejas usa hoy / 2 días (regla 10).
 - `Gestión de usuarios` (administrador) no cambió; catálogos y parámetros se administran en la Fase 8.
+
+## Fase 6 — Importaciones
+
+**Qué se hizo**
+- Migración `20261105040000_importaciones.sql`: `start_import`, `finish_import`, `import_helpeople_batch`, `import_root_causes_batch` (con permiso de importar, por lotes, con conteos y errores por fila en `imports`), `migrate_historic_case` (solo el servidor), `parse_bool_es` (Sí/No en cualquier grafía), columnas `legacy_owner` y `rows_skipped`. Ajustes para **no inventar datos** en cargas de histórico: sin fecha de recepción por defecto, sin «ahora» como fecha de cierre ni de última gestión, sin eventos de gestión (solo el evento de importación).
+- **Script local** `supabase/scripts/migrar_historico.py` (+ lector `.xlsx` sin dependencias que nunca abre la hoja de ~680 MB): genera lotes SQL idempotentes, `informe-previo` (filas leídas, a migrar, rechazadas con motivo y fila, advertencias) y `99-informe-final.sql`. La salida (datos reales) va a `supabase/salida-migracion/`, ignorada por git.
+- **Pantalla Importaciones** (líder): reporte de Helpeople y catálogo de causa raíz (.xlsx o .csv leídos en el navegador con ExcelJS), progreso por lotes, resultado y errores por fila, historial de cargas. Reglas del reporte: se conserva la primera fila de una solicitud repetida; se actualizan estado, vencimiento y SLA de los casos existentes; las de N2 que no existen se crean o quedan «sin registrar» según el parámetro; el resto se omite.
+- Las fechas migradas sin hora se muestran solo como fecha (marca `fechas_sin_hora`).
+
+**Resultados de la prueba con el Excel real** (en PostgreSQL local, `migracion-historico-test.mjs`, 18/18):
+- Filas con IDSOLICITUD **1.958** → **1.957 casos migrados** y **1 rechazado** (IDSOLICITUD repetido, fila 1931; se migró la fila 1850). 553 filas del rango no tienen ID (fórmulas vacías) y no son casos.
+- Estado en Helpeople: **1.868 cerradas** (1.869 menos la repetida). Cerrados en la plataforma: **1.390** (862 con estado «Cerrada» + 528 inferidos).
+- Causa raíz: **954 enlazadas** al catálogo de su aplicación y **686 «sin mapear»** (el texto original se conserva); **198 cerrados sin causa raíz**.
+- Sin dueño en el Excel: **198**. Observaciones de más de 1.000 caracteres: conservadas completas (máximo 12.219).
+- Advertencias de datos (15, por fila en el informe): fechas mal escritas (p. ej. «15/15/2025», «25/032026»), «No» en minutos de indisponibilidad y «NO TECNOLOGICO» en CORRECCIÓN; esos valores quedan vacíos. «N/A» y «0» del Excel se tratan como «sin dato».
+- Inconsistencias que verá el líder tras migrar: causa sin mapear 686, sin gestión 567, estado inferido 528, abierto aquí y cerrado en Helpeople 484, proveedor sin respuesta 193, cierre incompleto 4 (más sin responsable según los perfiles creados).
+
+**Archivos**: `supabase/migrations/20261105040000_importaciones.sql`, `supabase/scripts/{xlsx_lector.py, migrar_historico.py}`, `supabase/tests/{local-rls-test.mjs, migracion-historico-test.mjs}`, `supabase/README.md`, `.gitignore`; frontend `features/leader/{importReaders.ts, importReaders.test.ts, ImportsPage.tsx, leaderService.ts}`, `supabaseCasesRepository.ts`, `App.tsx`, `AdminLayout.tsx`, `ReassignDialog` (solo se monta al abrirse). Dependencia nueva: `exceljs` (aprobada; también servirá para exportar).
+
+**Pruebas**: `pnpm test:db` 152 + 44 + 18; `pnpm test` 20/20 (lectura, fechas, CSV y mapeos de importación); `eslint`, `tsc -b` y `vite build` sin errores. Navegador (Supabase **simulado por HTTP**, 7/7): CSV con fila repetida y fila sin ID, `.xlsx` del catálogo generado con ExcelJS, resultado y errores por fila, inicio y cierre de la importación, archivo sin filas. No se probó contra el servicio real.
+
+**Pendiente / notas**
+- Un `.xlsx` muy grande (Base SN1 con ~17.000 filas pesa ~24 MB de XML) se lee completo en memoria del navegador; el límite en pantalla es 80 MB y se recomienda exportar solo lo necesario o usar CSV. No se midió el consumo real de memoria.
+- «Crear caso desde el reporte» depende de que el usuario de Helpeople coincida con el usuario del perfil del analista.
+- Las 686 causas sin mapear requieren revisión del líder (no hay aún pantalla para enlazarlas una a una; se corrigen desde la ficha eligiendo la causa del catálogo).
+- Cifras de C.1 a actualizar en la especificación: 1.957 casos únicos (1.958 filas), 1.868 cerradas en Helpeople sin la repetida, catálogo de 903 causas reales.

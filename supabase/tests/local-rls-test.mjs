@@ -278,5 +278,73 @@ check('el administrador no ve casos en la vista', (await listCount('D')) === 0)
 check('anon no puede leer la vista', Boolean((await as('anon', 'select * from public.case_list')).error))
 check('la vista permite filtrar, ordenar y paginar en el servidor', (await as('L', `select request_id from public.case_list where status = 'Asignado' order by priority_rank desc, request_id limit 2 offset 1`)).res?.rows.length === 2)
 
+// ---------------------------------------------------------------------------
+console.log('\n# 12. Importaciones (Helpeople y catálogo) y migración del histórico')
+const rpc = async (u, fn, args) => as(u, `select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')}) as r`, args)
+check('un analista no puede iniciar importaciones ni ejecutar lotes', Boolean((await rpc('A', 'start_import', ['helpeople', 'x.xlsx'])).error)
+  && Boolean((await rpc('A', 'import_helpeople_batch', [crypto.randomUUID(), '[]'])).error))
+check('el administrador tampoco importa', Boolean((await rpc('D', 'start_import', ['helpeople', 'x.xlsx'])).error))
+check('un tipo de importación inventado se rechaza', /no válido/.test((await rpc('L', 'start_import', ['historico', 'x'])).error ?? ''))
+const imp = rowsOf(await rpc('L', 'start_import', ['helpeople', 'reporte.xlsx']))[0].r
+check('el líder inicia una importación y queda registrada', Boolean(imp) && (await count('L', 'imports')) === 1)
+await sudo(`insert into public.cases (request_id, application, owner_id) values ('H-EXISTE','APP ALFA',$1)`, [U.A])
+const rows = [
+  { request_id: 'H-EXISTE', order_status: 'cerrada', helpeople_status: 'cerrada', due_at: '2026-12-01T10:00:00-05:00', sla_compliance: 'Cumple' },
+  { request_id: 'H-N2', application: 'APP ALFA', filed_by: 'USER-A', order_status: 'Abierta', service: 'Servicio de prueba', due_at: '2026-12-02T10:00:00-05:00' },
+  { request_id: 'H-OTRO', application: 'APP ALFA', filed_by: 'alguien-de-otra-area', order_status: 'Abierta' },
+  { order_status: 'Abierta' },
+]
+let res = rowsOf(await rpc('L', 'import_helpeople_batch', [imp, JSON.stringify(rows)]))[0].r
+check('el reporte actualiza el estado, el vencimiento y el SLA de un caso existente', res.updated === 1 && (await sudo(`select m.case_status, c.sla_met, c.due_at is not null as due from public.cases c join public.case_management m on m.case_id = c.id where c.request_id='H-EXISTE'`)).rows[0].case_status === 'Cerrada'
+  && (await sudo(`select sla_met from public.cases where request_id='H-EXISTE'`)).rows[0].sla_met === true)
+check('una solicitud de N2 que no existe queda «sin registrar» (parámetro por defecto) y la de otra área se omite', res.unregistered === 1 && res.skipped_not_n2 === 1
+  && (await sudo(`select count(*)::int n from public.cases where request_id in ('H-N2','H-OTRO')`)).rows[0].n === 0)
+check('una fila sin IDSOLICITUD se rechaza con su motivo', res.rejected === 1 && /IDSOLICITUD/.test(res.errors[0].reason))
+check('toda solicitud queda en la copia de Helpeople', (await sudo(`select count(*)::int n from public.helpeople_requests where request_id in ('H-EXISTE','H-N2','H-OTRO')`)).rows[0].n === 3)
+await sudo(`update public.app_parameters set value='crear' where key='helpeople_unregistered_mode'`)
+res = rowsOf(await rpc('L', 'import_helpeople_batch', [imp, JSON.stringify([rows[1], { ...rows[1], request_id: 'H-APP-RARA', application: 'Aplicación inventada' }])]))[0].r
+check('con el parámetro «crear» se crea el caso de N2 con su dueño, origen y estado de Helpeople', res.created === 1
+  && (await sudo(`select c.origin, c.owner_id, m.case_status from public.cases c join public.case_management m on m.case_id = c.id where c.request_id='H-N2'`)).rows[0].origin === 'importacion_helpeople')
+check('una aplicación fuera del catálogo se rechaza sin detener el lote', res.rejected === 1 && /catálogo/.test(res.errors[0].reason))
+res = rowsOf(await rpc('L', 'import_helpeople_batch', [imp, JSON.stringify([rows[1]])]))[0].r
+check('repetir el reporte no duplica el caso (idempotente)', res.created === 0 && res.updated === 1 && (await sudo(`select count(*)::int n from public.cases where request_id='H-N2'`)).rows[0].n === 1)
+check('el registro de la importación suma los conteos de todos los lotes', await (async () => { const i = (await sudo(`select rows_read, rows_created, rows_updated, rows_rejected, rows_skipped from public.imports where id=$1`, [imp])).rows[0]; return i.rows_read === 7 && i.rows_created === 1 && i.rows_rejected === 2 && i.rows_updated === 2 && i.rows_skipped === 2 })())
+check('terminar la importación impide mandar más lotes', !(await rpc('L', 'finish_import', [imp, 'terminada'])).error && /ya terminó/.test((await rpc('L', 'import_helpeople_batch', [imp, '[]'])).error ?? ''))
+const imp2 = rowsOf(await rpc('L', 'start_import', ['catalogo_causa_raiz', 'causas.xlsx']))[0].r
+res = rowsOf(await rpc('L', 'import_root_causes_batch', [imp2, JSON.stringify([
+  { application: 'app alfa', code: 'AL9', group_name: 'Tecnológico', final_cause: 'Causa nueva de prueba' },
+  { application: 'APP ALFA', code: 'AL9', group_name: 'Tecnológico', final_cause: 'Causa nueva de prueba' },
+  { application: 'APP ALFA', code: 'AL8', group_name: 'No Tecnológico', detail2: 'Respaldo en detalle 2' },
+  { application: 'App-Inexistente', code: 'X1', group_name: 'Tecnológico', final_cause: 'x' },
+  { application: 'APP ALFA', code: 'AL7', group_name: 'otro', final_cause: 'x' },
+])]))[0].r
+check('catálogo: crea las nuevas, omite las repetidas y usa «detalle 2» como respaldo de la causa final', res.created === 2 && res.skipped_existing === 1
+  && (await sudo(`select final_cause, group_name from public.root_cause_catalog where code='AL8'`)).rows[0].final_cause === 'Respaldo en detalle 2')
+check('catálogo: rechaza aplicación inexistente y grupo inválido, con su motivo', res.rejected === 2 && res.errors.some((e) => /no existe/.test(e.reason)) && res.errors.some((e) => /grupo/.test(e.reason)))
+check('migrate_historic_case solo la ejecuta el servidor, nunca un usuario', Boolean((await rpc('L', 'migrate_historic_case', ['{}'])).error))
+const mig = (j) => sudo(`select public.migrate_historic_case($1::jsonb) as r`, [JSON.stringify(j)]).then((x) => x.rows[0].r, (x) => x.message)
+check('migración: crea un caso cerrado en Helpeople sin estado de gestión como Cerrada «inferido» y no inventa fechas', await (async () => {
+  const r = await mig({ request_id: 'M-1', application: 'APP ALFA', subject: 'Histórico', owner: 'user-a', helpeople_status: 'Cerrada', root_cause: 'Causa que no existe en el catálogo', observations: 'x'.repeat(2500), customer_affected: 'SI', correction_applied: 'NO TECNOLOGICO', dates_without_time: true })
+  const q = (await sudo(`select c.origin, c.owner_id, c.received_at, c.migration_flags, m.current_management_status, m.closed_at, m.last_managed_at, m.root_cause_unmapped, m.root_cause, length(m.observations) len, m.customer_affected, m.correction_applied
+    from public.cases c join public.case_management m on m.case_id = c.id where c.request_id='M-1'`)).rows[0]
+  return r === 'created' && q.origin === 'migracion' && q.owner_id === U.A && q.received_at === null && q.closed_at === null && q.last_managed_at === null
+    && q.current_management_status === 'Cerrada' && q.migration_flags.includes('estado_inferido_migracion') && q.migration_flags.includes('fechas_sin_hora')
+    && q.root_cause_unmapped === true && q.root_cause === 'Causa que no existe en el catálogo' && q.len === 2500 && q.customer_affected === true && q.correction_applied === null
+})())
+check('migración: es idempotente y no sobrescribe un caso existente', (await mig({ request_id: 'M-1', subject: 'Otro asunto' })) === 'exists'
+  && (await sudo(`select subject from public.cases where request_id='M-1'`)).rows[0].subject === 'Histórico')
+check('migración: enlaza la causa raíz solo si coincide con la causa final de la aplicación (sin tildes ni mayúsculas)', await (async () => {
+  await mig({ request_id: 'M-2', application: 'APP ALFA', helpeople_status: 'Cerrada', management_status: 'cerrada', root_cause: 'FALLA DE APLICACION - ERROR DE PRUEBA' })
+  const q = (await sudo(`select m.root_cause_id is not null linked, m.root_cause_unmapped from public.cases c join public.case_management m on m.case_id = c.id where c.request_id='M-2'`)).rows[0]
+  return q.linked && q.root_cause_unmapped === false
+})())
+check('migración: un dueño sin perfil queda sin asignar con su usuario original marcado', await (async () => {
+  await mig({ request_id: 'M-3', application: 'APP ALFA', owner: 'usuario-sin-perfil' })
+  const q = (await sudo(`select owner_id, legacy_owner, migration_flags from public.cases where request_id='M-3'`)).rows[0]
+  return q.owner_id === null && q.legacy_owner === 'usuario-sin-perfil' && q.migration_flags.includes('dueno_sin_perfil')
+})())
+check('migración: el historial solo tiene la creación y el evento de importación con el texto original', (await sudo(`select string_agg(event_type, ',' order by id) e from public.case_audit_log where case_id = (select id from public.cases where request_id='M-1')`)).rows[0].e === 'CASE_CREATED,ASSIGNED,IMPORTED')
+check('después de migrar, cerrar ese caso otra vez sí exige los campos obligatorios', /No se puede cerrar/.test((await as('L', `update public.case_management set current_management_status='Cerrada' where case_id=(select id from public.cases where request_id='M-3')`)).error ?? ''))
+
 console.log(failures === 0 ? `\nTodas las comprobaciones pasaron (${total}).` : `\n${failures} de ${total} comprobación(es) fallaron.`)
 process.exit(failures === 0 ? 0 : 1)

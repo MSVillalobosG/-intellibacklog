@@ -102,8 +102,8 @@ function InconsistenciesPage() {
             onRowsPerPageChange={(e) => { setPageSize(Number(e.target.value)); setPage(0) }} />
         </TableContainer>
       )}
-      <ReassignDialog open={reassignOpen} caseIds={selected} onClose={() => setReassignOpen(false)}
-        onDone={(message) => { setNotice(message); setSelected([]); reload(true) }} />
+      {reassignOpen && <ReassignDialog open caseIds={selected} onClose={() => setReassignOpen(false)}
+        onDone={(message) => { setNotice(message); setSelected([]); reload(true) }} />}
     </Box>
   )
 }

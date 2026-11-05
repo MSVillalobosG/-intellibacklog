@@ -122,3 +122,40 @@ export async function getDashboard(filters: DashboardFilters): Promise<Dashboard
 }
 
 export const EXCEL_COLUMNS = CASE_COLUMNS.filter((column) => column.excel)
+
+// ---------------------------------------------------------------------------- Importaciones
+export type ImportKind = 'helpeople' | 'catalogo_causa_raiz'
+export type BatchResult = {
+  read: number; created: number; updated?: number; rejected: number
+  skipped_not_n2?: number; unregistered?: number; skipped_existing?: number
+  errors: { row: number; request_id?: string; code?: string; reason: string }[]
+}
+export type ImportRecord = {
+  id: string; type: ImportKind | 'historico'; file_name: string | null; status: 'en_proceso' | 'terminada' | 'fallida'
+  rows_read: number; rows_created: number; rows_updated: number; rows_rejected: number; rows_skipped: number
+  details: { row: number; request_id?: string; code?: string; reason: string }[]; created_at: string; finished_at: string | null
+}
+
+export async function startImport(kind: ImportKind, fileName: string): Promise<string> {
+  const { data, error } = await requireSupabase().rpc('start_import', { p_type: kind, p_file: fileName })
+  if (error) fail('No se pudo iniciar la importación', error)
+  return data as string
+}
+
+export async function sendImportBatch(kind: ImportKind, importId: string, rows: object[]): Promise<BatchResult> {
+  const fn = kind === 'helpeople' ? 'import_helpeople_batch' : 'import_root_causes_batch'
+  const { data, error } = await requireSupabase().rpc(fn, { p_import_id: importId, p_rows: rows })
+  if (error) fail('No se pudo importar un lote del archivo', error)
+  return data as BatchResult
+}
+
+export async function finishImport(importId: string, status: 'terminada' | 'fallida'): Promise<void> {
+  const { error } = await requireSupabase().rpc('finish_import', { p_import_id: importId, p_status: status })
+  if (error) fail('No se pudo cerrar la importación', error)
+}
+
+export async function listImports(limit = 20): Promise<ImportRecord[]> {
+  const { data, error } = await requireSupabase().from('imports').select('*').order('created_at', { ascending: false }).limit(limit)
+  if (error) fail('No se pudo cargar el historial de importaciones', error)
+  return data as ImportRecord[]
+}

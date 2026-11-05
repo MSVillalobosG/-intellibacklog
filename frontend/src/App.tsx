@@ -9,6 +9,7 @@ import ProfilePage from './features/auth/ProfilePage'
 import { HomeRedirect, RequireAuth, RequirePermission } from './features/auth/RequireAuth'
 import DashboardPage from './features/leader/DashboardPage'
 import FullViewPage from './features/leader/FullViewPage'
+import ImportsPage from './features/leader/ImportsPage'
 import InconsistenciesPage from './features/leader/InconsistenciesPage'
 import UsersPage from './features/users/UsersPage'
 
@@ -31,6 +32,9 @@ function App() {
                 <Route path="dashboard" element={<DashboardPage />} />
                 <Route path="full" element={<FullViewPage />} />
                 <Route path="inconsistencies" element={<InconsistenciesPage />} />
+              </Route>
+              <Route element={<RequirePermission permissions={['cases.import']} />}>
+                <Route path="imports" element={<ImportsPage />} />
               </Route>
               <Route element={<RequirePermission permissions={['users.manage']} />}>
                 <Route path="admin/users" element={<UsersPage />} />

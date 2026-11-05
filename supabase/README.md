@@ -7,7 +7,7 @@
 4. En **Authentication → Providers → Email** deja activado el correo y **desactiva "Allow new users to sign up"** (sin registro público).
 
 ## 2. Ejecutar la migración
-- Panel web: **SQL Editor** → ejecuta, **en este orden**, los archivos de `supabase/migrations/`: `20261028000000_init_intellibacklog.sql`, `20261105000000_modelo_n2.sql` y `20261105010000_catalogo_base.sql` (catálogo de aplicaciones, proveedores y 903 causas raíz; es idempotente). El tercero está generado desde el Excel con `python3 -I supabase/scripts/generar_catalogo.py "exel/Backlog Soporte Aplicaciones (1).xlsx"`; no lo edites a mano. Después ejecuta `20261105020000_vistas_analista.sql` (vista `case_list` de las bandejas) y `20261105030000_herramientas_lider.sql` (inconsistencias, tablero, vista completa y analistas asignables).
+- Panel web: **SQL Editor** → ejecuta, **en este orden**, los archivos de `supabase/migrations/`: `20261028000000_init_intellibacklog.sql`, `20261105000000_modelo_n2.sql` y `20261105010000_catalogo_base.sql` (catálogo de aplicaciones, proveedores y 903 causas raíz; es idempotente). El tercero está generado desde el Excel con `python3 -I supabase/scripts/generar_catalogo.py "exel/Backlog Soporte Aplicaciones (1).xlsx"`; no lo edites a mano. Después ejecuta `20261105020000_vistas_analista.sql` (vista `case_list` de las bandejas) `20261105030000_herramientas_lider.sql` (inconsistencias, tablero, vista completa y analistas asignables) y `20261105040000_importaciones.sql` (importaciones y migración del histórico).
 - O con la CLI: `supabase link --project-ref <ref>` y `supabase db push`.
 
 ## 3. Crear el primer administrador
@@ -47,3 +47,18 @@ Hoy el acceso es por correo. Para aceptar `username` sin exponer correos: una Ed
 - No hay pantalla de reasignación de casos ni de reportes; el líder consulta, la asignación existe en la base (`update cases set owner_id`).
 - Sin tipos TypeScript generados desde la base (`supabase gen types`).
 - Contraseñas temporales: el administrador las define al crear la cuenta; falta flujo de recuperación/cambio de contraseña.
+
+
+## Migración del histórico (una sola vez, en local)
+
+1. Aplica las migraciones y el catálogo, y crea los perfiles de los analistas: el **usuario** de cada perfil debe coincidir con DUEÑO DEL CASO del Excel (en minúsculas). Un dueño sin perfil deja el caso sin asignar y guarda el usuario original en `legacy_owner` (con la marca `dueno_sin_perfil`).
+2. Genera los lotes: `python3 -I supabase/scripts/migrar_historico.py "exel/Backlog Soporte Aplicaciones (1).xlsx"`. Lee solo la hoja CASOS (nunca la oculta de ~680 MB) y escribe en `supabase/salida-migracion/` (ignorada por git: contiene datos reales): `lote-NNN.sql` (200 casos cada uno), `informe-previo.txt/.json` (filas leídas, a migrar, rechazadas con motivo y advertencias por fila) y `99-informe-final.sql`.
+3. Ejecuta los lotes **en orden** (psql o SQL Editor de Supabase) y luego `99-informe-final.sql`. Se puede repetir sin duplicar: un caso que ya existe no se toca.
+4. Revisa en la plataforma **Inconsistencias**: sin responsable, cerrados sin causa raíz, causas sin mapear, estados inferidos y diferencias con Helpeople.
+
+Reglas: el ID repetido migra solo la primera fila y la segunda queda en el informe; las observaciones se conservan completas como un evento «importación»; la causa raíz original se guarda siempre y solo se enlaza al catálogo si coincide (sin tildes ni mayúsculas) con «Causa Final» y luego con «Causa Raíz Detalle» de la misma aplicación; los cerrados en Helpeople sin estado de gestión entran como «Cerrada» con la marca `estado_inferido_migracion`; los cierres migrados no pasan la validación de cierre (solo los cierres nuevos); las fechas sin hora se guardan a las 00:00 de Bogotá y se muestran solo como fecha (marca `fechas_sin_hora`); no se inventan fechas ni tiempos.
+Prueba local con el Excel real: `node supabase/tests/migracion-historico-test.mjs` (se omite si no hay lotes).
+
+## Importaciones desde la plataforma (líder)
+
+En **Importaciones** el líder sube el reporte de Helpeople (Base SN1, `.xlsx` o `.csv`) y el catálogo «Causa Raíz Nueva». Se procesan en lotes de 500 con barra de avance y cada carga queda registrada con sus conteos y errores por fila. Parámetros (administrador): `helpeople_unregistered_mode` (`sin_registrar` o `crear`) y `helpeople_owner_column` (`USUARIO RADICA` o `USUARIO RESPONSABLE OT`): una solicitud que no existe se considera «de N2» si esa columna coincide con el usuario de un analista activo; las demás se omiten.

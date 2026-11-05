@@ -7,3 +7,4 @@ dist/
 exel/
 hproxy-free-proxies-*.txt
 *.log
+supabase/salida-migracion/

@@ -29,6 +29,7 @@ import TaskAltOutlinedIcon from '@mui/icons-material/TaskAltOutlined'
 import { caseViews, getView, parseView, type CaseViewId } from '../features/cases/data/caseViews'
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined'
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined'
+import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
 import { casesRepository } from '../features/cases/data/casesRepository'
 
@@ -72,6 +73,7 @@ function buildNavigation(isTeam: boolean): NavGroup[] {
         { label: 'Tablero', icon: <InsightsOutlinedIcon />, to: '/dashboard', permissions: ['cases.read.team'] },
         { label: 'Vista completa', icon: <TableChartOutlinedIcon />, to: '/full', permissions: ['cases.read.team'] },
         { label: 'Inconsistencias', icon: <ReportProblemOutlinedIcon />, to: '/inconsistencies', permissions: ['cases.read.team'] },
+        { label: 'Importaciones', icon: <UploadFileOutlinedIcon />, to: '/imports', permissions: ['cases.import'] },
       ],
     },
     {
@@ -94,6 +96,7 @@ function getModuleHeading(pathname: string, viewParam: string | null, isTeam: bo
   if (pathname === '/admin/users') return { title: 'Gestión de usuarios', description: 'Crea cuentas, asigna roles y activa o desactiva usuarios' }
   if (pathname === '/dashboard') return { title: 'Tablero', description: 'Indicadores de la operación del equipo, calculados en la base de datos' }
   if (pathname === '/full') return { title: 'Vista completa', description: 'Todos los casos con las columnas del Excel original' }
+  if (pathname === '/imports') return { title: 'Importaciones', description: 'Reporte de Helpeople y catálogo de causa raíz, con el resultado de cada carga' }
   if (pathname === '/inconsistencies') return { title: 'Inconsistencias', description: 'Casos que necesitan revisión del líder' }
   if (pathname === '/profile') return { title: 'Perfil', description: 'Datos de tu cuenta y tus permisos' }
   const view = getView(parseView(viewParam))
