@@ -13,7 +13,7 @@ begin
     ('DEMO-2026-003', 'SERV-DEMO-003', 'Atlas', 'La descarga del reporte queda incompleta', 'Pendiente de tercero', null, v_owner, true),
     ('DEMO-2026-004', 'SERV-DEMO-004', 'Nexo', 'No se refleja la actualización de permisos', 'Asignado', 'Solicitante de prueba 03', v_owner, true),
     ('DEMO-2026-005', 'SERV-DEMO-005', 'Orion', 'Mensaje de validación no permite continuar', 'En gestión', 'Solicitante de prueba 04', v_owner, true)
-  on conflict (request_id) do nothing;
+  on conflict (area_id, request_id) do nothing;
 
   -- Prioridad inicial de los casos de prueba (la gestión se crea vacía con cada caso).
   update public.case_management cm set priority = p.priority

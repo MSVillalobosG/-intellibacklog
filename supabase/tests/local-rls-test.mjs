@@ -1,5 +1,5 @@
-// Prueba local de la migración (esquema, RLS, triggers y auditoría) con PostgreSQL en WASM.
-// Uso:  npm i --no-save @electric-sql/pglite  &&  node supabase/tests/local-rls-test.mjs
+// Prueba local de las migraciones (esquema, RLS, triggers, reglas de negocio y auditoría) con PostgreSQL en WASM.
+// Uso:  pnpm install  &&  pnpm test:db      (desde la raíz del repositorio)
 // Simula auth.uid() con el claim `request.jwt.claim.sub`. NO sustituye una prueba en un proyecto Supabase real.
 import { PGlite } from '@electric-sql/pglite'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -9,7 +9,8 @@ import path from 'node:path'
 const dir = path.dirname(fileURLToPath(import.meta.url))
 const db = new PGlite()
 let failures = 0
-const check = (name, ok, extra = '') => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${ok ? '' : extra}`) }
+let total = 0
+const check = (name, ok, extra = '') => { total++; if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${ok ? '' : extra}`) }
 
 await db.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin;
@@ -37,81 +38,221 @@ async function as(user, sql, params = []) {
   await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [user === 'anon' ? '' : U[user]])
   try { return { res: await db.query(sql, params) } } catch (error) { return { error: error.message } } finally { await db.exec('reset role') }
 }
-const sudo = (sql, params = []) => db.query(sql, params)
+// Sesión de servidor: sin usuario autenticado (auth.uid() nulo), como el propietario de la base o service_role.
+const sudo = async (sql, params = []) => { await db.query(`select set_config('request.jwt.claim.sub', '', false)`); return db.query(sql, params) }
+const rowsOf = (r) => r.res?.rows ?? []
 
-// 1. El líder crea un caso asignado al analista A.
-let r = await as('L', `insert into public.cases (request_id, subject, application, owner_id, is_demo) values ('T-001','Asunto','Atlas',$1,true) returning id`, [U.A])
-check('el líder puede crear y asignar un caso', !r.error, r.error)
-const caseId = r.res.rows[0].id
-const audit = async () => (await sudo(`select event_type, field, old_value, new_value, actor_name from public.case_audit_log where case_id=$1 order by id`, [caseId])).rows
-let rows = await audit()
-check('creación y asignación quedan en auditoría', rows.map((x) => x.event_type).join() === 'CASE_CREATED,ASSIGNED', JSON.stringify(rows))
-check('se creó la fila de gestión y la asignación abierta', (await sudo(`select (select count(*) from public.case_management where case_id=$1) m, (select count(*) from public.case_assignments where case_id=$1 and unassigned_at is null) a`, [caseId])).rows[0].m == 1)
+// Catálogo ficticio de prueba (la carga real del catálogo es la Fase 2).
+await sudo(`insert into public.providers (name) values ('PROVEEDOR UNO')`)
+await sudo(`insert into public.applications (name, provider_id) values ('APP ALFA', (select id from public.providers limit 1)), ('APP BETA', null)`)
+await sudo(`insert into public.application_aliases (alias, application_id) select 'App-Alfa', id from public.applications where name='APP ALFA'`)
+await sudo(`insert into public.root_cause_catalog (application_id, code, group_name, final_cause)
+  select id, 'AL1', 'Tecnológico', 'Falla de aplicación - error de prueba' from public.applications where name='APP ALFA'`)
+await sudo(`insert into public.root_cause_catalog (application_id, code, group_name, final_cause)
+  select id, 'BE1', 'No tecnológico', 'Error de usuario - causa de prueba' from public.applications where name='APP BETA'`)
+const rc = async (code) => (await sudo(`select id from public.root_cause_catalog where code=$1`, [code])).rows[0].id
 
-// 2. Visibilidad.
+// ---------------------------------------------------------------------------
+console.log('\n# 1. Creación, unicidad y catálogo de aplicaciones')
+let r = await as('L', `insert into public.cases (request_id, subject, application, owner_id, received_at) values ('  T-001 ','Asunto de prueba','app-alfa',$1, now() - interval '2 hours') returning id, request_id, application, application_id, origin, status`, [U.A])
+check('el líder crea y asigna un caso', !r.error, r.error)
+const c = rowsOf(r)[0]
+const caseId = c.id
+check('el número de solicitud se normaliza (trim)', c.request_id === 'T-001')
+check('la aplicación se resuelve por alias y queda el nombre oficial con su id', c.application === 'APP ALFA' && c.application_id)
+check('origen manual por defecto y estado Asignado', c.origin === 'manual' && c.status === 'Asignado')
+const audit = async (id = caseId) => (await sudo(`select event_type, field, old_value, new_value, actor_name, description, metadata from public.case_audit_log where case_id=$1 order by id`, [id])).rows
+check('creación y asignación quedan en el historial', (await audit()).map((x) => x.event_type).join() === 'CASE_CREATED,ASSIGNED')
+let m = (await sudo(`select received_by_n2_at, (select received_at from public.cases where id=$1) r from public.case_management where case_id=$1`, [caseId])).rows[0]
+check('la fecha de recepción de la gestión sale del caso (calculada)', m.received_by_n2_at && String(m.received_by_n2_at) === String(m.r))
+check('no se puede duplicar el número de solicitud', Boolean((await as('L', `insert into public.cases (request_id, application) values ('T-001','APP ALFA')`)).error))
+check('una aplicación fuera del catálogo se rechaza', /no está en el catálogo/.test((await as('L', `insert into public.cases (request_id, application) values ('T-X','Inventada')`)).error ?? ''))
+check('el líder no puede fijar origen ni marcar importación', Boolean((await as('L', `insert into public.cases (request_id, application, origin) values ('T-Y','APP ALFA','migracion')`)).error)
+  && Boolean((await as('L', `insert into public.cases (request_id, application, import_bypass) values ('T-Z','APP ALFA',true)`)).error))
+check('el analista no puede crear casos', Boolean((await as('A', `insert into public.cases (request_id, owner_id) values ('X',$1)`, [U.A])).error))
+
+// ---------------------------------------------------------------------------
+console.log('\n# 2. Visibilidad (RLS)')
 const count = async (u, t = 'cases') => (await as(u, `select count(*)::int n from public.${t}`)).res?.rows[0].n
-check('analista A ve su caso', (await count('A')) === 1)
-check('analista B no ve el caso de A', (await count('B')) === 0)
-check('líder ve el caso del equipo', (await count('L')) === 1)
-check('admin no ve casos por defecto', (await count('D')) === 0)
+check('el analista A ve su caso', (await count('A')) === 1)
+check('el analista B no ve el caso de A', (await count('B')) === 0)
+check('el líder ve los casos del área', (await count('L')) === 1)
+check('el administrador no ve casos', (await count('D')) === 0)
 check('anon no puede leer casos', Boolean((await as('anon', 'select * from public.cases')).error))
-check('B no ve auditoría ajena', (await count('B', 'case_audit_log')) === 0)
-check('A ve la auditoría de su caso', (await count('A', 'case_audit_log')) === 2)
+check('B no ve la gestión ni el historial de A', (await count('B', 'case_management')) === 0 && (await count('B', 'case_audit_log')) === 0)
+check('A ve el historial de su caso', (await count('A', 'case_audit_log')) === 2)
+check('el administrador no ve gestión ni historial', (await count('D', 'case_management')) === 0 && (await count('D', 'case_audit_log')) === 0)
 
-// 3. Escritura.
+// ---------------------------------------------------------------------------
+console.log('\n# 3. Gestión: quién edita y qué calcula la base')
 r = await as('B', `update public.case_management set priority='Alta' where case_id=$1 returning case_id`, [caseId])
-check('B no puede modificar la gestión de A', !r.error && r.res.rows.length === 0, r.error)
-r = await as('L', `update public.case_management set priority='Alta' where case_id=$1 returning case_id`, [caseId])
-check('el líder no modifica la gestión (solo consulta)', !r.error && r.res.rows.length === 0, r.error)
-r = await as('A', `update public.case_management set priority='Alta', current_management_status='En análisis', case_status='Aceptada', observations='Primera novedad' where case_id=$1 returning last_managed_at, updated_by`, [caseId])
-check('A actualiza su gestión', !r.error && r.res.rows.length === 1, r.error)
-check('last_managed_at lo fija el trigger y updated_by sale de auth.uid()', r.res?.rows[0].last_managed_at && r.res.rows[0].updated_by === U.A)
-rows = (await audit()).slice(2)
-check('un evento por campo cambiado, con el actor autenticado', rows.length === 4 && rows.every((x) => x.actor_name === 'Analista A'), JSON.stringify(rows))
-check('evento NOVELTY con valor nuevo', rows.some((x) => x.event_type === 'NOVELTY' && x.new_value === 'Primera novedad'))
-check('evento PRIORITY_CHANGED con anterior y nuevo', rows.some((x) => x.event_type === 'PRIORITY_CHANGED' && x.old_value === null && x.new_value === 'Alta'))
-
+check('B no edita la gestión de A', !r.error && rowsOf(r).length === 0, r.error)
+r = await as('A', `update public.case_management set priority='Alta', current_management_status='diagnostico sn2' where case_id=$1 returning current_management_status, management_status_id, last_managed_at, first_response_by_n2_at, updated_by`, [caseId])
+check('A actualiza su gestión', !r.error && rowsOf(r).length === 1, r.error)
+check('el estado se normaliza al nombre oficial y guarda su id', rowsOf(r)[0].current_management_status === 'Diagnostico SN2' && rowsOf(r)[0].management_status_id)
+check('last_managed_at y updated_by los fija la base (auth.uid)', rowsOf(r)[0].last_managed_at && rowsOf(r)[0].updated_by === U.A)
+check('la primera respuesta SN2 se fija sola en el primer cambio de un usuario', rowsOf(r)[0].first_response_by_n2_at)
+check('el estado de la lista del caso sigue al de gestión', (await sudo(`select status from public.cases where id=$1`, [caseId])).rows[0].status === 'En gestión')
+let ev = (await audit()).slice(2)
+check('un evento por campo cambiado con el actor autenticado', ev.length === 2 && ev.every((x) => x.actor_name === 'Analista A'), JSON.stringify(ev))
+check('STATUS_CHANGED y PRIORITY_CHANGED con valores anterior y nuevo',
+  ev.some((x) => x.event_type === 'STATUS_CHANGED' && x.new_value === 'Diagnostico SN2') && ev.some((x) => x.event_type === 'PRIORITY_CHANGED' && x.old_value === null && x.new_value === 'Alta'))
+check('un estado de gestión inexistente se rechaza', /no válido/.test((await as('A', `update public.case_management set current_management_status='Inventado' where case_id=$1`, [caseId])).error ?? ''))
+check('un tipo de error inexistente se rechaza', /no válido/.test((await as('A', `update public.case_management set error_type='Inventado' where case_id=$1`, [caseId])).error ?? ''))
 const before = (await audit()).length
 const lm1 = (await sudo(`select last_managed_at from public.case_management where case_id=$1`, [caseId])).rows[0].last_managed_at
-await as('A', `update public.case_management set priority='Alta', observations='Primera novedad' where case_id=$1`, [caseId])
-const lm2 = (await sudo(`select last_managed_at from public.case_management where case_id=$1`, [caseId])).rows[0].last_managed_at
-check('guardar sin cambios no genera eventos ni cambia last_managed_at', (await audit()).length === before && String(lm1) === String(lm2))
+await as('A', `update public.case_management set priority='Alta', current_management_status='Diagnostico SN2' where case_id=$1`, [caseId])
+check('guardar sin cambios no genera eventos ni mueve last_managed_at',
+  (await audit()).length === before && String((await sudo(`select last_managed_at from public.case_management where case_id=$1`, [caseId])).rows[0].last_managed_at) === String(lm1))
+for (const col of ['last_managed_at=now()', 'solution_minutes=5', "provider_name='X'", 'escalated_to_n3=true', "observations='x'", "case_status='Cerrada'",
+  'first_response_by_n2_at=now()', "root_cause='x'", "root_cause_group='Tecnológico'", 'closed_at=now()', 'received_by_n2_at=now()', 'last_provider_response_at=now()']) {
+  check(`A no puede escribir el campo calculado ${col.split('=')[0]}`, Boolean((await as('A', `update public.case_management set ${col} where case_id=$1`, [caseId])).error))
+}
+r = await as('L', `update public.case_management set priority='Media' where case_id=$1 returning case_id`, [caseId])
+check('el líder sí puede editar la gestión de cualquier caso', !r.error && rowsOf(r).length === 1, r.error)
 
-await as('A', `update public.case_management set case_status='Cerrada' where case_id=$1`, [caseId])
-let m = (await sudo(`select closed_at from public.case_management where case_id=$1`, [caseId])).rows[0]
-check('cerrar fija closed_at y registra CASE_CLOSED', m.closed_at && (await audit()).some((x) => x.event_type === 'CASE_CLOSED'))
-await as('A', `update public.case_management set case_status='Abierta' where case_id=$1`, [caseId])
-m = (await sudo(`select closed_at from public.case_management where case_id=$1`, [caseId])).rows[0]
-check('reabrir limpia closed_at y registra CASE_REOPENED', !m.closed_at && (await audit()).some((x) => x.event_type === 'CASE_REOPENED'))
+// ---------------------------------------------------------------------------
+console.log('\n# 4. Novedades')
+check('B no puede registrar novedades en un caso ajeno', /No tienes permiso/.test((await as('B', `select public.add_case_note($1,'hola')`, [caseId])).error ?? ''))
+check('el administrador no puede registrar novedades', Boolean((await as('D', `select public.add_case_note($1,'hola')`, [caseId])).error))
+check('una novedad vacía se rechaza', Boolean((await as('A', `select public.add_case_note($1,'   ')`, [caseId])).error))
+check('una novedad de más de 1.000 caracteres se rechaza', /1\.000/.test((await as('A', `select public.add_case_note($1, repeat('x', 1001))`, [caseId])).error ?? ''))
+r = await as('A', `select public.add_case_note($1,'Primera novedad')`, [caseId])
+check('A registra una novedad', !r.error, r.error)
+r = await as('L', `select public.add_case_note($1,'Comentario del líder')`, [caseId])
+check('el líder también registra novedades', !r.error, r.error)
+ev = (await audit()).filter((x) => x.event_type === 'NOVELTY')
+check('cada novedad es un evento con autor y texto', ev.length === 2 && ev[0].new_value === 'Primera novedad' && ev[0].actor_name === 'Analista A' && ev[1].actor_name === 'Líder L')
+check('la última novedad queda en observaciones', (await sudo(`select observations from public.case_management where case_id=$1`, [caseId])).rows[0].observations === 'Comentario del líder')
+check('las observaciones migradas pueden pasar de 1.000 caracteres', await sudo(`update public.case_management set observations=repeat('y', 2500) where case_id=$1`, [caseId]).then(() => true, () => false))
 
-// 4. Operaciones no permitidas.
-check('A no puede actualizar la auditoría', Boolean((await as('A', `update public.case_audit_log set description='x'`)).error))
-check('A no puede borrar la auditoría', Boolean((await as('A', `delete from public.case_audit_log`)).error))
-check('A no puede insertar eventos falsos', Boolean((await as('A', `insert into public.case_audit_log (case_id, actor_name, event_type, description) values ($1,'x','NOVELTY','x')`, [caseId])).error))
-check('ni siquiera el propietario de la tabla altera eventos', await db.query(`update public.case_audit_log set description='x'`).then(() => false, (e) => /no se puede modificar/.test(e.message)))
-check('ni lo trunca', await db.query(`truncate public.case_audit_log`).then(() => false, (e) => /no se puede modificar/.test(e.message)))
-check('A no puede editar columnas protegidas de cases', Boolean((await as('A', `update public.cases set subject='hack' where id=$1`, [caseId])).error))
-r = await as('A', `update public.cases set owner_id=$2 where id=$1 returning id`, [caseId, U.B])
-check('A no puede reasignarse casos', !r.error && r.res.rows.length === 0, r.error)
-check('A no puede escribir last_managed_at directamente', Boolean((await as('A', `update public.case_management set last_managed_at=now() where case_id=$1`, [caseId])).error))
-check('A no puede asignarse roles', Boolean((await as('A', `insert into public.user_roles select $1, id from public.roles where code='ADMIN'`, [U.A])).error))
-check('A no puede editar perfiles', Boolean((await as('A', `update public.profiles set is_active=true`)).error))
-check('A no puede crear casos', Boolean((await as('A', `insert into public.cases (request_id, owner_id) values ('X',$1)`, [U.A])).error))
-check('A no puede borrar casos', Boolean((await as('A', `delete from public.cases`)).error))
-check('A no ve los roles de otros', (await count('A', 'user_roles')) === 1)
-check('admin ve todos los user_roles', (await count('D', 'user_roles')) === 4)
-check('A no puede ejecutar write_audit', Boolean((await as('A', `select public.write_audit($1,'NOVELTY',null,null,null,null,'x')`, [caseId])).error))
+// ---------------------------------------------------------------------------
+console.log('\n# 5. Escalamiento al proveedor, respuesta y N3')
+check('no se escala al proveedor sin ticket', /ticket del proveedor/.test((await as('A', `update public.case_management set current_management_status='Escalado Al Proveedor' where case_id=$1`, [caseId])).error ?? ''))
+check('no se registra respuesta del proveedor si no está escalado', /no está escalado/.test((await as('A', `select public.register_provider_response($1)`, [caseId])).error ?? ''))
+r = await as('A', `update public.cases set provider_service_number='TKT-1' where id=$1 returning id`, [caseId])
+check('A registra el ticket del proveedor en su caso', !r.error && rowsOf(r).length === 1, r.error)
+r = await as('A', `update public.case_management set current_management_status='Escalado Al Proveedor' where case_id=$1 returning provider_name`, [caseId])
+check('con ticket se puede escalar y el proveedor se asigna según la aplicación', !r.error && rowsOf(r)[0].provider_name === 'PROVEEDOR UNO', r.error)
+check('PROVIDER_ESCALATED registrado', (await audit()).some((x) => x.event_type === 'PROVIDER_ESCALATED'))
+check('B no registra la respuesta del proveedor', Boolean((await as('B', `select public.register_provider_response($1)`, [caseId])).error))
+r = await as('A', `select public.register_provider_response($1)`, [caseId])
+check('A registra la respuesta del proveedor', !r.error, r.error)
+check('la fecha de respuesta la pone la base y queda PROVIDER_RESPONSE',
+  (await sudo(`select last_provider_response_at from public.case_management where case_id=$1`, [caseId])).rows[0].last_provider_response_at && (await audit()).some((x) => x.event_type === 'PROVIDER_RESPONSE'))
+check('A cambia el ticket y queda FIELD_CHANGED con anterior y nuevo', (await as('A', `update public.cases set provider_service_number='TKT-2' where id=$1`, [caseId])).error === undefined
+  && (await audit()).some((x) => x.event_type === 'FIELD_CHANGED' && x.old_value === 'TKT-1' && x.new_value === 'TKT-2'))
+r = await as('A', `update public.case_management set current_management_status='Diagnostico SN2' where case_id=$1 returning provider_name`, [caseId])
+check('al salir de "Escalado Al Proveedor" el proveedor queda vacío', rowsOf(r)[0]?.provider_name === null)
+check('B no escala a N3', Boolean((await as('B', `select public.escalate_to_n3($1)`, [caseId])).error))
+check('A escala a N3', !(await as('A', `select public.escalate_to_n3($1)`, [caseId])).error)
+check('la fecha de N3 se fija sola y queda evento ESCALATED', (await sudo(`select escalated_to_n3, escalated_to_n3_at from public.case_management where case_id=$1`, [caseId])).rows[0].escalated_to_n3_at && (await audit()).some((x) => x.event_type === 'ESCALATED'))
+check('no se escala dos veces a N3', /ya fue escalado/.test((await as('A', `select public.escalate_to_n3($1)`, [caseId])).error ?? ''))
 
-// 5. Reasignación por el líder.
+// ---------------------------------------------------------------------------
+console.log('\n# 6. Cierre: campos obligatorios y campos calculados')
+const closeErr = async (user = 'A') => (await as(user, `update public.case_management set current_management_status='Cerrada' where case_id=$1`, [caseId])).error ?? ''
+let e = await closeErr()
+check('no se cierra sin los campos obligatorios y se dice cuáles faltan', /No se puede cerrar el caso\. Falta:.*tipo de error.*causa raíz.*afectó al cliente.*indisponibilidad.*corrección.*primera entrega/.test(e), e)
+check('el líder tampoco puede cerrar sin los campos', /No se puede cerrar/.test(await closeErr('L')))
+check('el caso sigue abierto tras el intento fallido', (await sudo(`select closed_at from public.case_management where case_id=$1`, [caseId])).rows[0].closed_at === null)
+check('una causa raíz de otra aplicación se rechaza', /no corresponde a la aplicación/.test((await as('A', `update public.case_management set root_cause_id=$2 where case_id=$1`, [caseId, await rc('BE1')])).error ?? ''))
+r = await as('A', `update public.case_management set error_type='error de usuario', root_cause_id=$2, customer_affected=false, caused_outage=true, correction_applied=false, resolved_on_first_delivery=true where case_id=$1 returning root_cause, root_cause_group, error_type`, [caseId, await rc('AL1')])
+check('la causa raíz de la aplicación se acepta y la base fija texto y grupo', !r.error && rowsOf(r)[0].root_cause === 'Falla de aplicación - error de prueba' && rowsOf(r)[0].root_cause_group === 'Tecnológico', r.error)
+check('si causó indisponibilidad exige los minutos', /minutos de indisponibilidad/.test(await closeErr()))
+check('los minutos de indisponibilidad no pueden ser negativos', Boolean((await as('A', `update public.case_management set outage_minutes=-1 where case_id=$1`, [caseId])).error))
+await as('A', `update public.case_management set outage_minutes=30 where case_id=$1`, [caseId])
+r = await as('A', `update public.case_management set current_management_status='Cerrada' where case_id=$1 returning closed_at, solution_minutes`, [caseId])
+check('con todo completo el caso se cierra', !r.error && rowsOf(r)[0].closed_at, r.error)
+check('el tiempo de solución se calcula solo (minutos calendario, recepción hace 2 h)', Math.abs(Number(rowsOf(r)[0].solution_minutes) - 120) <= 2, JSON.stringify(rowsOf(r)))
+check('CASE_CLOSED registrado y el estado de la lista pasa a Cerrado', (await audit()).some((x) => x.event_type === 'CASE_CLOSED')
+  && (await sudo(`select status from public.cases where id=$1`, [caseId])).rows[0].status === 'Cerrado')
+r = await as('A', `update public.case_management set priority='Baja' where case_id=$1 returning case_id`, [caseId])
+check('el analista no edita un caso cerrado', !r.error && rowsOf(r).length === 0, r.error)
+r = await as('A', `update public.cases set subject='cambio' where id=$1 returning id`, [caseId])
+check('ni los datos del caso cerrado', !r.error && rowsOf(r).length === 0, r.error)
+check('A no puede reabrirlo cambiando el estado', rowsOf(await as('A', `update public.case_management set current_management_status='Diagnostico SN2' where case_id=$1 returning case_id`, [caseId])).length === 0)
+check('el líder no reabre con un UPDATE directo', /solo lo reabre el líder/.test((await as('L', `update public.case_management set current_management_status='Diagnostico SN2' where case_id=$1`, [caseId])).error ?? ''))
+check('A no puede usar reopen_case', /Solo el líder/.test((await as('A', `select public.reopen_case($1,'quiero reabrir')`, [caseId])).error ?? ''))
+check('reabrir exige un motivo', /motivo/.test((await as('L', `select public.reopen_case($1,'no')`, [caseId])).error ?? ''))
+r = await as('L', `select public.reopen_case($1,'Falta documentar la causa')`, [caseId])
+check('el líder reabre con motivo', !r.error, r.error)
+m = (await sudo(`select closed_at, solution_minutes, current_management_status from public.case_management where case_id=$1`, [caseId])).rows[0]
+check('al reabrir se limpia el cierre y vuelve a gestión', m.closed_at === null && m.solution_minutes === null && m.current_management_status === 'Diagnostico SN2')
+const reopen = (await audit()).filter((x) => x.event_type === 'CASE_REOPENED')
+check('un único evento de reapertura, con motivo y el cierre anterior conservado', reopen.length === 1 && /Falta documentar/.test(reopen[0].description) && reopen[0].metadata.previous_closure?.closed_at)
+await as('A', `update public.case_management set root_cause_id=null where case_id=$1`, [caseId])
+check('al cerrar de nuevo se valida otra vez', /causa raíz/.test(await closeErr()))
+
+// ---------------------------------------------------------------------------
+console.log('\n# 7. La validación de cierre no se puede saltar')
+await sudo(`insert into public.cases (request_id, application, owner_id) values ('T-002','APP ALFA',$1)`, [U.A])
+const c2 = (await sudo(`select id from public.cases where request_id='T-002'`)).rows[0].id
+r = await sudo(`update public.case_management set current_management_status='Cerrada' where case_id=$1`, [c2]).then(() => '', (x) => x.message)
+check('ni el propietario de la base cierra sin campos (sin marca de importación)', /No se puede cerrar/.test(r), r)
+check('el cliente no puede activar la marca de importación', Boolean((await as('A', `update public.cases set import_bypass=true where id=$1`, [c2])).error))
+await sudo(`update public.cases set import_bypass=true where id=$1`, [c2])
+check('con un usuario conectado se valida aunque la marca esté activa', /No se puede cerrar/.test((await as('A', `update public.case_management set current_management_status='Cerrada' where case_id=$1`, [c2])).error ?? ''))
+r = await sudo(`update public.case_management set current_management_status='Cerrada', last_managed_at='2025-01-10 10:00+00', closed_at='2025-01-10 10:00+00', solution_minutes=45 where case_id=$1 returning closed_at, solution_minutes`, [c2]).then((x) => x.rows[0], (x) => ({ error: x.message }))
+check('una carga de histórico entra cerrada con sus valores originales', !r.error && String(r.solution_minutes) === '45' && String(r.closed_at).includes('2025'), JSON.stringify(r))
+check('la carga de histórico no genera eventos de gestión (escribe el suyo)', (await audit(c2)).map((x) => x.event_type).join() === 'CASE_CREATED,ASSIGNED')
+await sudo(`update public.cases set import_bypass=false where id=$1`, [c2])
+
+// ---------------------------------------------------------------------------
+console.log('\n# 8. Anulación, borrado y reasignación')
+check('A no puede anular', /Solo el líder/.test((await as('A', `select public.void_case($1,'motivo largo')`, [c2])).error ?? ''))
+check('anular exige motivo', /motivo/.test((await as('L', `select public.void_case($1,'x')`, [c2])).error ?? ''))
+check('el líder anula con motivo', !(await as('L', `select public.void_case($1,'Duplicado de otro caso')`, [c2])).error)
+check('queda CASE_VOIDED con motivo y estado Anulado', (await audit(c2)).some((x) => x.event_type === 'CASE_VOIDED' && /Duplicado/.test(x.description))
+  && (await sudo(`select status from public.cases where id=$1`, [c2])).rows[0].status === 'Anulado')
+check('un caso anulado no se edita', rowsOf(await as('L', `update public.cases set subject='x' where id=$1 returning id`, [c2])).length === 0)
+check('nadie borra casos (ni siquiera el propietario de la base)', await sudo(`delete from public.cases`).then(() => false, (x) => /no se pueden eliminar/.test(x.message))
+  && await sudo(`delete from public.case_management`).then(() => false, (x) => /no se pueden eliminar/.test(x.message)))
+check('ni los vacía con TRUNCATE', await sudo(`truncate public.cases cascade`).then(() => false, () => true)
+  && await sudo(`truncate public.case_management`).then(() => false, () => true))
+check('A y el líder no tienen permiso de borrado', Boolean((await as('A', `delete from public.cases`)).error) && Boolean((await as('L', `delete from public.cases`)).error))
 r = await as('L', `update public.cases set owner_id=$2 where id=$1 returning id`, [caseId, U.B])
-check('el líder reasigna el caso', !r.error && r.res.rows.length === 1, r.error)
-check('REASSIGNED registrado con anterior y nuevo', (await audit()).some((x) => x.event_type === 'REASSIGNED' && x.old_value === 'Analista A' && x.new_value === 'Analista B'))
-check('asignación anterior cerrada y una sola abierta', (await sudo(`select count(*) filter (where unassigned_at is null)::int open, count(*)::int total from public.case_assignments where case_id=$1`, [caseId])).rows[0].open === 1)
-check('tras reasignar: B ve el caso y A no', (await count('B')) === 1 && (await count('A')) === 0)
+check('el líder reasigna el caso', !r.error && rowsOf(r).length === 1, r.error)
+check('REASSIGNED con anterior y nuevo y una sola asignación abierta', (await audit()).some((x) => x.event_type === 'REASSIGNED' && x.old_value === 'Analista A' && x.new_value === 'Analista B')
+  && (await sudo(`select count(*) filter (where unassigned_at is null)::int o from public.case_assignments where case_id=$1`, [caseId])).rows[0].o === 1)
+const sees = async (u) => (await as(u, `select count(*)::int n from public.cases where id=$1`, [caseId])).res?.rows[0].n
+check('tras reasignar B ve el caso y A no', (await sees('B')) === 1 && (await sees('A')) === 0)
+r = await as('B', `update public.cases set owner_id=$2 where id=$1 returning id`, [caseId, U.A])
+check('B no puede reasignarse casos a otros', !r.error ? rowsOf(r).length === 0 : /Solo el líder/.test(r.error))
 
-// 6. Cuenta desactivada.
+// ---------------------------------------------------------------------------
+console.log('\n# 9. Historial inmutable')
+check('nadie actualiza el historial', Boolean((await as('A', `update public.case_audit_log set description='x'`)).error) && Boolean((await as('L', `update public.case_audit_log set description='x'`)).error))
+check('nadie borra el historial', Boolean((await as('A', `delete from public.case_audit_log`)).error) && Boolean((await as('L', `delete from public.case_audit_log`)).error))
+check('nadie inserta eventos falsos', Boolean((await as('B', `insert into public.case_audit_log (case_id, actor_name, event_type, description) values ($1,'x','NOVELTY','x')`, [caseId])).error))
+check('ni el propietario de la tabla altera eventos', await sudo(`update public.case_audit_log set description='x'`).then(() => false, (x) => /no se puede modificar/.test(x.message)))
+check('ni los borra ni los trunca', await sudo(`delete from public.case_audit_log`).then(() => false, (x) => /no se puede modificar/.test(x.message))
+  && await sudo(`truncate public.case_audit_log`).then(() => false, (x) => /no se puede modificar/.test(x.message)))
+check('write_audit y write_audit_ex no son ejecutables por el cliente', Boolean((await as('B', `select public.write_audit($1,'NOVELTY',null,null,null,null,'x')`, [caseId])).error)
+  && Boolean((await as('B', `select public.write_audit_ex($1,'NOVELTY',null,null,null,null,'x','{}')`, [caseId])).error))
+
+// ---------------------------------------------------------------------------
+console.log('\n# 10. Catálogos, parámetros, importaciones y cuentas')
+check('el analista no crea ni edita catálogos', Boolean((await as('B', `insert into public.providers (name) values ('X')`)).error)
+  && rowsOf(await as('B', `update public.error_types set is_active=false returning id`)).length === 0)
+check('el líder tampoco', Boolean((await as('L', `insert into public.applications (name) values ('NUEVA')`)).error))
+check('el administrador crea y desactiva en catálogos', !(await as('D', `insert into public.providers (name) values ('PROVEEDOR DOS')`)).error
+  && rowsOf(await as('D', `update public.providers set is_active=false where name='PROVEEDOR DOS' returning id`)).length === 1)
+check('nadie borra de los catálogos', Boolean((await as('D', `delete from public.providers`)).error) && Boolean((await as('D', `delete from public.root_cause_catalog`)).error))
+check('un nombre repetido (aunque cambie mayúsculas o tildes) se rechaza', Boolean((await as('D', `insert into public.error_types (name) values ('ERROR DE USUARIO')`)).error))
+check('los catálogos son legibles para cualquier usuario autenticado y no para anon',
+  (await count('B', 'management_statuses')) === 8 && (await count('B', 'error_types')) === 6 && Boolean((await as('anon', 'select * from public.error_types')).error))
+check('el catálogo base trae los 8 estados con su categoría', (await sudo(`select count(*)::int n from public.management_statuses where is_closing`)).rows[0].n === 1
+  && (await sudo(`select category from public.management_statuses where name='Pendiente Ejecución Operadores'`)).rows[0].category === 'pendiente_tercero')
+check('solo el administrador edita parámetros', rowsOf(await as('L', `update public.app_parameters set value='9' where key='days_without_management' returning key`)).length === 0
+  && rowsOf(await as('D', `update public.app_parameters set value='9' where key='days_without_management' returning key`)).length === 1)
+check('importaciones y reportes de Helpeople: solo el líder las consulta', (await count('A', 'imports')) === 0 && !(await as('L', 'select * from public.imports')).error)
+check('los correos procesados no son accesibles desde el cliente', Boolean((await as('L', 'select * from public.processed_emails')).error))
+check('un usuario normal no se asigna roles ni edita perfiles', Boolean((await as('A', `insert into public.user_roles select $1, id from public.roles where code='ADMIN'`, [U.A])).error)
+  && Boolean((await as('A', `update public.profiles set is_active=true`)).error))
+check('A ve solo su rol y el administrador ve todos', (await count('A', 'user_roles')) === 1 && (await count('D', 'user_roles')) === 4)
 await sudo(`update public.profiles set is_active=false where id=$1`, [U.B])
 check('un usuario desactivado no ve casos', (await count('B')) === 0)
 
-console.log(failures === 0 ? '\nTodas las comprobaciones pasaron.' : `\n${failures} comprobación(es) fallaron.`)
+console.log(failures === 0 ? `\nTodas las comprobaciones pasaron (${total}).` : `\n${failures} de ${total} comprobación(es) fallaron.`)
 process.exit(failures === 0 ? 0 : 1)

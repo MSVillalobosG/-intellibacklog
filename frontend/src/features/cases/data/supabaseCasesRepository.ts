@@ -21,6 +21,10 @@ const COLUMN_TO_FIELD: Record<string, string> = {
   correction_applied: 'correctionApplied', root_cause_group: 'group', root_cause: 'description',
 }
 
+const ORIGIN_SOURCE: Record<string, NonNullable<SupportCase['origin']>['source']> = {
+  demo: 'demo', manual: 'manual', correo: 'outlook', migracion: 'excel', importacion_helpeople: 'excel',
+}
+
 const opt = <T,>(value: T | null | undefined): T | undefined => value ?? undefined
 const date = (value: unknown) => (value ?? undefined) as CaseDateValue | undefined
 
@@ -54,7 +58,7 @@ function mapCase(row: Row, history?: CaseHistoryEvent[]): SupportCase {
       resolvedOnFirstDelivery: opt(m.resolved_on_first_delivery), causedOutage: opt(m.caused_outage), correctionApplied: opt(m.correction_applied),
     },
     rootCause: { group: opt(m.root_cause_group), description: opt(m.root_cause) },
-    origin: { source: row.is_demo ? 'demo' : 'manual', sourceRecordId: row.id },
+    origin: { source: ORIGIN_SOURCE[row.origin as string] ?? 'manual', sourceRecordId: row.id },
     history,
   }
 }
@@ -82,35 +86,56 @@ function mapEvent(row: Row): CaseHistoryEvent {
   }
 }
 
-function fail(action: string, error: { message: string } | null): never {
+function fail(action: string, error: { message: string; code?: string } | null): never {
   console.error(action, error)
+  // Errors raised by the database rules (P0001) already carry a clear Spanish message: show it as is.
+  if (error?.code === 'P0001') throw new Error(error.message)
   throw new Error(`${action}. Inténtalo de nuevo.`)
 }
 
-/** Maps the UI update to case_management columns. `undefined` clears the value (null). */
-function toColumns(updates: CaseManagementUpdate): Row {
-  const out: Row = {}
-  const put = (source: object | undefined, map: Record<string, string>) => {
-    if (!source) return
-    for (const [key, column] of Object.entries(map)) {
-      if (key in source) out[column] = (source as Row)[key] ?? null
-    }
+const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null)
+
+type ChangeSet = { columns: Row; note?: string; escalateToN3: boolean }
+
+/**
+ * Compares the submitted form with the stored case. Editable fields become case_management columns, the note and the
+ * N3 escalation go through their own procedures, and fields the database calculates or imports are rejected if altered.
+ */
+function planChanges(before: SupportCase, updates: CaseManagementUpdate): ChangeSet {
+  const op = updates.operations ?? {}
+  const prev = before.operations ?? {}
+  const columns: Row = {}
+  const put = (column: string, next: unknown, current: unknown) => { if (!same(next, current)) columns[column] = next ?? null }
+  put('current_management_status', op.currentManagementStatus, prev.currentManagementStatus)
+  put('error_type', op.errorType, prev.errorType)
+  put('customer_affected', op.customerAffected, prev.customerAffected)
+  put('priority', op.priority, prev.priority)
+  const res = updates.results ?? {}
+  const prevRes = before.results ?? {}
+  put('outage_minutes', res.outageMinutes, prevRes.outageMinutes)
+  put('resolved_on_first_delivery', res.resolvedOnFirstDelivery, prevRes.resolvedOnFirstDelivery)
+  put('caused_outage', res.causedOutage, prevRes.causedOutage)
+  put('correction_applied', res.correctionApplied, prevRes.correctionApplied)
+
+  const locked: string[] = []
+  const lock = (label: string, next: unknown, current: unknown) => { if (!same(next, current)) locked.push(label) }
+  lock('Nombre del proveedor', op.providerName, prev.providerName)
+  lock('Estado en Helpeople', op.caseStatus, prev.caseStatus)
+  lock('Tiempo de solución', res.solutionMinutes, prevRes.solutionMinutes)
+  lock('Causa raíz (se elige del catálogo)', updates.rootCause?.description, before.rootCause?.description)
+  lock('Grupo de causa raíz', updates.rootCause?.group, before.rootCause?.group)
+  const dates = updates.dates ?? {}
+  const prevDates = before.dates ?? {}
+  lock('Fecha de respuesta del proveedor', dates.lastProviderResponseAt, prevDates.lastProviderResponseAt)
+  lock('Fecha de recepción', dates.receivedByN2At, prevDates.receivedByN2At)
+  lock('Fecha de primera respuesta', dates.firstResponseByN2At, prevDates.firstResponseByN2At)
+  if (prev.escalatedToN3 === true && op.escalatedToN3 === false) locked.push('Escalamiento a N3 (no se revierte)')
+  if (locked.length > 0) {
+    throw new Error(`Estos campos los calcula o importa el sistema y no se pueden editar: ${locked.join(', ')}.`)
   }
-  put(updates.operations, {
-    providerName: 'provider_name', currentManagementStatus: 'current_management_status', caseStatus: 'case_status',
-    errorType: 'error_type', observations: 'observations', customerAffected: 'customer_affected',
-    escalatedToN3: 'escalated_to_n3', priority: 'priority',
-  })
-  put(updates.dates, {
-    escalatedToN3At: 'escalated_to_n3_at', lastProviderResponseAt: 'last_provider_response_at',
-    receivedByN2At: 'received_by_n2_at', firstResponseByN2At: 'first_response_by_n2_at',
-  })
-  put(updates.results, {
-    solutionMinutes: 'solution_minutes', outageMinutes: 'outage_minutes', resolvedOnFirstDelivery: 'resolved_on_first_delivery',
-    causedOutage: 'caused_outage', correctionApplied: 'correction_applied',
-  })
-  put(updates.rootCause, { group: 'root_cause_group', description: 'root_cause' })
-  return out
+
+  const note = op.observations && !same(op.observations, prev.observations) ? op.observations : undefined
+  return { columns, note, escalateToN3: op.escalatedToN3 === true && prev.escalatedToN3 !== true }
 }
 
 export const supabaseCasesRepository: CasesRepository = {
@@ -142,10 +167,21 @@ export const supabaseCasesRepository: CasesRepository = {
     const client = requireSupabase()
     const before = await this.getById(caseId)
     if (!before) return undefined
-    const { data, error } = await client.from('case_management').update(toColumns(updates)).eq('case_id', caseId).select('case_id')
-    if (error) fail('No se pudieron guardar los cambios', error)
-    // RLS hides the row when the user may not edit it: an update that touches nothing is a permission problem.
-    if (!data || data.length === 0) throw new Error('No tienes permiso para modificar este caso.')
+    const plan = planChanges(before, updates)
+    if (Object.keys(plan.columns).length > 0) {
+      const { data, error } = await client.from('case_management').update(plan.columns).eq('case_id', caseId).select('case_id')
+      if (error) fail('No se pudieron guardar los cambios', error)
+      // RLS hides the row when the user may not edit it: an update that touches nothing is a permission problem.
+      if (!data || data.length === 0) throw new Error('No tienes permiso para modificar este caso.')
+    }
+    if (plan.escalateToN3) {
+      const { error } = await client.rpc('escalate_to_n3', { p_case_id: caseId })
+      if (error) fail('No se pudo escalar el caso a N3', error)
+    }
+    if (plan.note) {
+      const { error } = await client.rpc('add_case_note', { p_case_id: caseId, p_text: plan.note })
+      if (error) fail('No se pudo registrar la novedad', error)
+    }
     const after = await this.getById(caseId)
     if (!after) return undefined
     return { supportCase: after, changed: (after.history?.length ?? 0) > (before.history?.length ?? 0) }

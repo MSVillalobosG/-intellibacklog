@@ -8,7 +8,7 @@ export type ISODateTime = `${ISODate}T${number}:${number}:${number}${'Z' | `${'+
 export type CaseDateValue = ISODate | ISODateTime
 
 /** Existing normalized statuses used by the assigned-cases list. */
-export type CaseStatus = 'Asignado' | 'En gestión' | 'Pendiente de tercero'
+export type CaseStatus = 'Asignado' | 'En gestión' | 'Pendiente de tercero' | 'Escalado' | 'Cerrado' | 'Anulado'
 
 export type CaseId = string
 
