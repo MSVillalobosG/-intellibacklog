@@ -254,5 +254,29 @@ check('A ve solo su rol y el administrador ve todos', (await count('A', 'user_ro
 await sudo(`update public.profiles set is_active=false where id=$1`, [U.B])
 check('un usuario desactivado no ve casos', (await count('B')) === 0)
 
+// ---------------------------------------------------------------------------
+console.log('\n# 11. Vista de bandejas (case_list): visibilidad y semáforo de plazo')
+await sudo(`update public.profiles set is_active=true where id=$1`, [U.B])
+await sudo(`insert into public.cases (request_id, application, owner_id, due_at, due_date) values
+  ('V-VENCIDO','APP ALFA',$1,'2026-01-01T10:00:00Z',null),
+  ('V-HOY','APP ALFA',$1,null,(now() at time zone 'America/Bogota')::date),
+  ('V-DOS','APP ALFA',$1,null,(now() at time zone 'America/Bogota')::date + 2),
+  ('V-AL-DIA','APP ALFA',$1,null,(now() at time zone 'America/Bogota')::date + 3),
+  ('V-SIN','APP ALFA',$1,null,null)`, [U.A])
+const dueOf = async (id) => (await sudo(`select due_status from public.case_list where request_id=$1`, [id])).rows[0].due_status
+check('semáforo: vencido, vence hoy, vence en 2 días, al día y sin fecha',
+  (await dueOf('V-VENCIDO')) === 'vencido' && (await dueOf('V-HOY')) === 'hoy' && (await dueOf('V-DOS')) === 'dos_dias'
+  && (await dueOf('V-AL-DIA')) === 'al_dia' && (await dueOf('V-SIN')) === 'sin_fecha')
+await sudo(`update public.case_management set current_management_status='Escalado Al Administrador' where case_id=(select id from public.cases where request_id='V-DOS')`)
+check('el estado de la lista sigue al estado de gestión en la vista', (await sudo(`select status from public.case_list where request_id='V-DOS'`)).rows[0].status === 'Escalado')
+check('un caso anulado no tiene plazo', await (async () => { await sudo(`update public.cases set voided_at=now(), void_reason='prueba', status='Anulado' where request_id='V-VENCIDO'`); return (await dueOf('V-VENCIDO')) === 'sin_fecha' })())
+const listCount = async (u, where = 'true') => (await as(u, `select count(*)::int n from public.case_list where ${where}`)).res?.rows[0].n
+check('el analista A ve en la vista solo sus casos', (await listCount('A', `owner_id='${U.A}'`)) === (await listCount('A')) && (await listCount('A')) > 0)
+check('el analista B no ve casos de A en la vista', (await listCount('B', `request_id like 'V-%'`)) === 0)
+check('el líder ve todos los casos del área en la vista', (await listCount('L')) === (await sudo(`select count(*)::int n from public.cases`)).rows[0].n)
+check('el administrador no ve casos en la vista', (await listCount('D')) === 0)
+check('anon no puede leer la vista', Boolean((await as('anon', 'select * from public.case_list')).error))
+check('la vista permite filtrar, ordenar y paginar en el servidor', (await as('L', `select request_id from public.case_list where status = 'Asignado' order by priority_rank desc, request_id limit 2 offset 1`)).res?.rows.length === 2)
+
 console.log(failures === 0 ? `\nTodas las comprobaciones pasaron (${total}).` : `\n${failures} de ${total} comprobación(es) fallaron.`)
 process.exit(failures === 0 ? 0 : 1)

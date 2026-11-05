@@ -1,18 +1,14 @@
 import { Paper, Typography } from '@mui/material'
-import { isActive } from '../data/caseIndicators'
-import type { SupportCase } from '../types/SupportCase'
+import type { CaseSummary } from '../data/repositoryTypes'
 
-function CaseKpis({ cases }: { cases: SupportCase[] }) {
-  const active = cases.filter(isActive)
+/** Indicators computed by the server with the same filters as the inbox views. */
+function CaseKpis({ summary }: { summary: CaseSummary }) {
+  const { views } = summary
   const kpis = [
-    { label: 'Mis casos activos', value: String(active.length), help: 'Asignados a ti, sin cierre ni anulación.' },
-    { label: 'Pendientes de atención', value: String(active.filter((c) => c.status === 'Asignado').length), help: 'Activos en estado «Asignado».' },
-    { label: 'Pendientes de respuesta', value: String(active.filter((c) => c.status === 'Pendiente de tercero').length), help: 'Activos en estado «Pendiente de tercero».' },
-    {
-      label: 'Próximos a vencer',
-      value: '—',
-      help: 'No disponible: falta definir la regla de SLA y cargar la fecha de vencimiento (Base SN1).',
-    },
+    { label: 'Mis casos activos', value: views.todos + views.pendientes + views.escalados, help: 'Asignados a ti, sin cierre ni anulación.' },
+    { label: 'Pendientes de respuesta', value: views.pendientes, help: 'A la espera de un usuario, infraestructura u operadores.' },
+    { label: 'Próximos a vencer', value: summary.dueSoon, help: 'Vencen hoy o en los próximos 2 días.' },
+    { label: 'Vencidos', value: summary.overdue, help: 'Pasó la fecha de vencimiento de Helpeople y siguen abiertos.' },
   ]
 
   return (

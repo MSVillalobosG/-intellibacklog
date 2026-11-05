@@ -4,7 +4,7 @@ import {
 } from '@mui/material'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { SupportCase } from '../types/SupportCase'
-import { PriorityBadge, StatusBadge } from './CaseBadges'
+import { DueBadge, PriorityBadge, StatusBadge } from './CaseBadges'
 import { formatDay, managementStatusOf, type SortKey, type SortState } from '../data/caseDisplay'
 
 type AssignedCasesTableProps = {
@@ -29,7 +29,6 @@ function AssignedCasesTable({
   const navigate = useNavigate()
   const pageIds = cases.map((supportCase) => supportCase.id)
   const selectedOnPage = pageIds.filter((id) => selectedIds.includes(id)).length
-  const showDueDate = cases.some((supportCase) => supportCase.dates?.dueDate)
   const open = (id: string) => navigate(`/cases/${id}${location.search}`)
 
   const sortable = (key: SortKey, label: string) => (
@@ -62,7 +61,7 @@ function AssignedCasesTable({
               <TableCell>{sortable('priority', 'Prioridad')}</TableCell>
               <TableCell>Responsable</TableCell>
               <TableCell>{sortable('lastManagedAt', 'Última gestión')}</TableCell>
-              {showDueDate && <TableCell>Vencimiento</TableCell>}
+              <TableCell>{sortable('due', 'Plazo')}</TableCell>
               <TableCell align="right" aria-label="Acciones" />
             </TableRow>
           </TableHead>
@@ -106,7 +105,7 @@ function AssignedCasesTable({
                   <TableCell><PriorityBadge priority={supportCase.operations?.priority} /></TableCell>
                   <TableCell className="whitespace-nowrap">{supportCase.operations?.owner ?? '—'}</TableCell>
                   <TableCell className="whitespace-nowrap text-muted">{formatDay(supportCase.dates?.lastManagedAt)}</TableCell>
-                  {showDueDate && <TableCell className="whitespace-nowrap text-muted">{formatDay(supportCase.dates?.dueDate)}</TableCell>}
+                  <TableCell className="whitespace-nowrap"><DueBadge status={supportCase.dueStatus} /></TableCell>
                   <TableCell align="right" onClick={(event) => event.stopPropagation()}>
                     <Tooltip title="Abrir gestión del caso">
                       <IconButton size="small" aria-label={`Abrir gestión del caso ${requestId}`} onClick={() => open(supportCase.id)}>

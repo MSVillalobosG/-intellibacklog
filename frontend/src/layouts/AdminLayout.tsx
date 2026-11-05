@@ -250,8 +250,8 @@ function useViewCounts(enabled: boolean, scope: 'mine' | 'team', refreshKey: str
   useEffect(() => {
     if (!enabled) return
     let active = true
-    casesRepository.getCases(scope)
-      .then((cases) => { if (active) setCounts(Object.fromEntries(caseViews.map((view) => [view.id, cases.filter(view.matches).length]))) })
+    casesRepository.getSummary(scope)
+      .then((summary) => { if (active) setCounts(summary.views) })
       .catch(() => { if (active) setCounts({}) })
     return () => { active = false }
   }, [enabled, scope, refreshKey])

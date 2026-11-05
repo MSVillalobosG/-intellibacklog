@@ -6,9 +6,26 @@ import { currentUser } from './currentAnalyst'
 import { isSupabaseConfigured } from '../../../lib/supabase'
 import { supabaseCasesRepository } from './supabaseCasesRepository'
 import { demoCatalogs, demoRootCauses } from './demoCatalogs'
-import { missingForClosure } from './caseRules'
-import type { ISODateTime } from '../types/SupportCase'
-import type { ActivityItem, CaseAction, CasesRepository } from './repositoryTypes'
+import { dueSemaphore, missingForClosure } from './caseRules'
+import { managementStatusOf, sortValue } from './caseDisplay'
+import { caseViews, getView, matchesView } from './caseViews'
+import type { CaseHistoryEvent, ISODateTime, SupportCase } from '../types/SupportCase'
+import { type ActivityItem, type CaseAction, type CaseQuery, type CasesRepository } from './repositoryTypes'
+
+const withDue = (c: SupportCase): SupportCase => ({
+  ...c, dueStatus: dueSemaphore(c.dates?.dueDate, new Date(), c.status === 'Cerrado' || c.status === 'Anulado'),
+})
+
+/** Event group of a demo history entry (the demo history does not store the database event type). */
+function demoActivityType(event: CaseHistoryEvent): string {
+  if (event.note) return 'novedad'
+  const change = event.changes?.[0]
+  if (change?.field === 'currentManagementStatus') return change.to === 'Cerrada' ? 'cierre' : 'estado'
+  if (['escalatedToN3', 'escalatedToN3At', 'lastProviderResponseAt', 'providerServiceNumber', 'providerName'].includes(change?.field ?? '')) return 'escalamiento'
+  return 'otros'
+}
+
+const dayOf = (iso: string) => new Date(Date.parse(iso) - 5 * 3_600_000).toISOString().slice(0, 10)
 
 /** Demo adapter: in-memory records persisted in this browser's localStorage (not a real database). */
 const demoCasesRepository: CasesRepository = {
@@ -22,6 +39,47 @@ const demoCasesRepository: CasesRepository = {
 
   async updateOperations(caseId, updates) {
     return updateDemoCaseOperations(caseId, updates, currentUser.name)
+  },
+
+  async queryCases(query: CaseQuery) {
+    const view = getView(query.view)
+    const term = query.search.trim().toLocaleLowerCase()
+    const matching = (await this.getCases('mine')).map(withDue).filter((c) =>
+      matchesView(view, c)
+      && (!term || [c.identifiers?.requestId, c.application, c.subject, c.originalRequest?.affectedUser].some((v) => v?.toLocaleLowerCase().includes(term)))
+      && (!query.status || managementStatusOf(c) === query.status)
+      && (!query.priority || c.operations?.priority === query.priority)
+      && (!query.application || c.application === query.application)
+      && (!query.due || c.dueStatus === query.due))
+    const factor = query.sort.direction === 'asc' ? 1 : -1
+    matching.sort((a, b) => {
+      const left = sortValue(a, query.sort.key)
+      const right = sortValue(b, query.sort.key)
+      return (typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'es', { numeric: true })) * factor
+    })
+    const from = query.page * query.pageSize
+    return { rows: matching.slice(from, from + query.pageSize), total: matching.length }
+  },
+
+  async getSummary() {
+    const cases = (await this.getCases('mine')).map(withDue)
+    return {
+      views: Object.fromEntries(caseViews.map((view) => [view.id, cases.filter((c) => matchesView(view, c)).length])) as Record<(typeof caseViews)[number]['id'], number>,
+      overdue: cases.filter((c) => c.dueStatus === 'vencido').length,
+      dueSoon: cases.filter((c) => c.dueStatus === 'hoy' || c.dueStatus === 'dos_dias').length,
+    }
+  },
+
+  async getApplications() {
+    return [...new Set((await this.getCases('mine')).flatMap((c) => (c.application ? [c.application] : [])))].sort()
+  },
+
+  async queryActivity(query) {
+    const all = await this.getRecentActivity(query.scope, 10_000)
+    const rows = all.filter((item) => (!query.from || dayOf(item.at) >= query.from) && (!query.to || dayOf(item.at) <= query.to)
+      && (!query.type || item.type === query.type))
+    const from = query.page * query.pageSize
+    return { rows: rows.slice(from, from + query.pageSize), total: rows.length }
   },
 
   async getCatalogs() {
@@ -59,7 +117,7 @@ const demoCasesRepository: CasesRepository = {
     const items: ActivityItem[] = (await this.getCases('mine')).flatMap((supportCase) =>
       (supportCase.history ?? []).map((event) => ({
         id: event.id, at: event.at, actor: event.actor, caseId: supportCase.id,
-        requestId: supportCase.identifiers?.requestId ?? supportCase.id, title: event.title,
+        requestId: supportCase.identifiers?.requestId ?? supportCase.id, title: event.title, type: demoActivityType(event),
         detail: event.note ?? event.changes?.map((change) => `${change.from} → ${change.to}`).join('; '),
       })),
     )

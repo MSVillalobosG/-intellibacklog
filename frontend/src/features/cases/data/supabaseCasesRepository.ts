@@ -1,6 +1,11 @@
 import { requireSupabase } from '../../../lib/supabase'
 import { FIELD_LABELS, formatValue } from './caseFields'
-import type { ActivityItem, CaseAction, CaseCatalogs, CasesRepository, RootCauseOption, StatusOption, UpdateResult } from './repositoryTypes'
+import type { SortKey } from './caseDisplay'
+import { caseViews, getView } from './caseViews'
+import {
+  ACTIVITY_TYPES, activityTypeOf, type ActivityItem, type ActivityPage, type ActivityQuery, type CaseAction, type CaseCatalogs, type CasePage,
+  type CaseQuery, type CaseScope, type CaseSummary, type CasesRepository, type RootCauseOption, type StatusOption, type UpdateResult,
+} from './repositoryTypes'
 import type {
   CaseDateValue, CaseHistoryEvent, CaseManagementUpdate, ISODateTime, SupportCase,
 } from '../types/SupportCase'
@@ -64,6 +69,44 @@ function mapCase(row: Row, history?: CaseHistoryEvent[]): SupportCase {
   }
 }
 
+/** One row of the flat `case_list` view, enough for the inbox table and the context panel. */
+function mapListRow(row: Row): SupportCase {
+  return {
+    id: row.id,
+    identifiers: { requestId: opt(row.request_id), providerServiceNumber: opt(row.provider_service_number) },
+    application: opt(row.application), applicationId: opt(row.application_id), subject: opt(row.subject), status: row.status,
+    dueStatus: opt(row.due_status),
+    originalRequest: { affectedUser: opt(row.affected_user) },
+    operations: {
+      owner: opt(row.owner_name), ownerId: opt(row.owner_id), priority: opt(row.priority), currentManagementStatus: opt(row.management_status),
+      caseStatus: opt(row.helpeople_status), providerName: opt(row.provider_name), escalatedToN3: opt(row.escalated_to_n3),
+    },
+    dates: { dueDate: date(row.due_eff), lastManagedAt: date(row.last_managed_at), closedAt: date(row.closed_at), receivedByN2At: date(row.received_at) },
+    origin: { source: ORIGIN_SOURCE[row.origin as string] ?? 'manual', sourceRecordId: row.id },
+  }
+}
+
+const SORT_COLUMN: Record<SortKey, string> = {
+  requestId: 'request_id', subject: 'subject', application: 'application', status: 'management_status',
+  priority: 'priority_rank', lastManagedAt: 'last_managed_at', due: 'due_eff',
+}
+
+/** Characters that PostgREST treats as filter syntax; they never matter for a text search. */
+const searchTerm = (value: string) => value.replace(/[,()*%\\:]/g, ' ').replace(/\s+/g, ' ').trim()
+
+async function currentUserId(): Promise<string> {
+  const { data } = await requireSupabase().auth.getUser()
+  if (!data.user) throw new Error('Tu sesión expiró. Inicia sesión nuevamente.')
+  return data.user.id
+}
+
+/** Calendar day (Bogotá) as the start of that day, or of the next one when `endOfDay`, as a timestamp with offset. */
+function bogotaDayStart(day: string, endOfDay = false): string {
+  const next = new Date(`${day}T00:00:00Z`)
+  if (endOfDay) next.setUTCDate(next.getUTCDate() + 1)
+  return `${next.toISOString().slice(0, 10)}T00:00:00-05:00`
+}
+
 function parseRaw(value: string | null): unknown {
   if (value === 'true') return true
   if (value === 'false') return false
@@ -84,6 +127,14 @@ function mapEvent(row: Row): CaseHistoryEvent {
       from: formatValue(field, parseRaw(row.old_value)),
       to: formatValue(field, parseRaw(row.new_value)),
     }],
+  }
+}
+
+function toActivityItem(row: Row): ActivityItem {
+  const event = mapEvent(row)
+  return {
+    id: event.id, at: event.at, actor: event.actor, caseId: row.case_id, requestId: row.cases.request_id, title: event.title,
+    detail: event.note ?? event.changes?.map((change) => `${change.from} → ${change.to}`).join('; '), type: activityTypeOf(row.event_type),
   }
 }
 
@@ -199,6 +250,68 @@ export const supabaseCasesRepository: CasesRepository = {
     return { supportCase: after, changed: (after.history?.length ?? 0) > (before.history?.length ?? 0) }
   },
 
+  async queryCases(query: CaseQuery): Promise<CasePage> {
+    const client = requireSupabase()
+    const view = getView(query.view)
+    let request = client.from('case_list').select('*', { count: 'exact' }).in('status', view.statuses)
+    if (query.scope === 'mine') request = request.eq('owner_id', await currentUserId())
+    const term = searchTerm(query.search)
+    if (term) {
+      request = request.or(['request_id', 'subject', 'application', 'affected_user'].map((column) => `${column}.ilike.*${term}*`).join(','))
+    }
+    if (query.status) request = request.eq('management_status', query.status)
+    if (query.priority) request = request.eq('priority', query.priority)
+    if (query.application) request = request.eq('application', query.application)
+    if (query.due) request = request.eq('due_status', query.due)
+    const ascending = query.sort.direction === 'asc'
+    request = request.order(SORT_COLUMN[query.sort.key], { ascending, nullsFirst: false })
+    if (query.sort.key !== 'requestId') request = request.order('request_id', { ascending: true })
+    const from = query.page * query.pageSize
+    const { data, count, error } = await request.range(from, from + query.pageSize - 1)
+    if (error) fail('No se pudieron cargar los casos', error)
+    return { rows: (data as Row[]).map(mapListRow), total: count ?? 0 }
+  },
+
+  async getSummary(scope: CaseScope): Promise<CaseSummary> {
+    const client = requireSupabase()
+    const owner = scope === 'mine' ? await currentUserId() : undefined
+    const count = async (apply: (q: ReturnType<typeof base>) => ReturnType<typeof base>) => {
+      const { count: total, error } = await apply(base())
+      if (error) fail('No se pudieron cargar los indicadores', error)
+      return total ?? 0
+    }
+    const base = () => {
+      const q = client.from('case_list').select('id', { count: 'exact', head: true })
+      return owner ? q.eq('owner_id', owner) : q
+    }
+    const [views, overdue, dueSoon] = await Promise.all([
+      Promise.all(caseViews.map((view) => count((q) => q.in('status', view.statuses)))),
+      count((q) => q.eq('due_status', 'vencido')),
+      count((q) => q.in('due_status', ['hoy', 'dos_dias'])),
+    ])
+    return { views: Object.fromEntries(caseViews.map((view, index) => [view.id, views[index]])) as CaseSummary['views'], overdue, dueSoon }
+  },
+
+  async getApplications(): Promise<string[]> {
+    const { data, error } = await requireSupabase().from('applications').select('name').eq('is_active', true).order('name')
+    if (error) fail('No se pudieron cargar las aplicaciones', error)
+    return (data as Row[]).map((row) => row.name as string)
+  },
+
+  async queryActivity(query: ActivityQuery): Promise<ActivityPage> {
+    const client = requireSupabase()
+    let request = client.from('case_audit_log').select('*, cases!inner(request_id, owner_id)', { count: 'exact' })
+    if (query.scope === 'mine') request = request.eq('cases.owner_id', await currentUserId())
+    if (query.from) request = request.gte('created_at', bogotaDayStart(query.from))
+    if (query.to) request = request.lt('created_at', bogotaDayStart(query.to, true))
+    const group = ACTIVITY_TYPES.find((item) => item.value === query.type)
+    if (group) request = request.in('event_type', group.events)
+    const from = query.page * query.pageSize
+    const { data, count, error } = await request.order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + query.pageSize - 1)
+    if (error) fail('No se pudo cargar la trazabilidad', error)
+    return { rows: (data as Row[]).map(toActivityItem), total: count ?? 0 }
+  },
+
   async getCatalogs(): Promise<CaseCatalogs> {
     const client = requireSupabase()
     const [statuses, types] = await Promise.all([
@@ -283,12 +396,6 @@ export const supabaseCasesRepository: CasesRepository = {
     }
     const { data, error } = await query
     if (error) fail('No se pudo cargar la trazabilidad', error)
-    return (data as Row[]).map((row) => {
-      const event = mapEvent(row)
-      return {
-        id: event.id, at: event.at, actor: event.actor, caseId: row.case_id, requestId: row.cases.request_id, title: event.title,
-        detail: event.note ?? event.changes?.map((change) => `${change.from} → ${change.to}`).join('; '),
-      } satisfies ActivityItem
-    })
+    return (data as Row[]).map(toActivityItem)
   },
 }

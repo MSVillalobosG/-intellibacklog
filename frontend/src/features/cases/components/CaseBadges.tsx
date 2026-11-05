@@ -1,3 +1,5 @@
+import type { SupportCase } from '../types/SupportCase'
+import { DUE_LABELS } from '../data/caseRules'
 import FlagIcon from '@mui/icons-material/Flag'
 import type { CasePriority } from '../types/SupportCase'
 
@@ -30,4 +32,16 @@ function toneFor(text: string): string {
 export function StatusBadge({ label }: { label?: string }) {
   if (!label) return <span className="text-muted">—</span>
   return <span className={`inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${toneFor(label)}`}>{label}</span>
+}
+
+const dueTone: Record<NonNullable<SupportCase['dueStatus']>, string> = {
+  vencido: 'border-red-300 bg-red-50 text-red-700', hoy: 'border-amber-300 bg-amber-50 text-amber-800',
+  dos_dias: 'border-yellow-300 bg-yellow-50 text-yellow-800', al_dia: 'border-green-300 bg-green-50 text-green-700',
+  sin_fecha: 'border-slate-200 bg-slate-50 text-slate-500',
+}
+
+/** Deadline semaphore (rule 10). */
+export function DueBadge({ status }: { status?: SupportCase['dueStatus'] }) {
+  const value = status ?? 'sin_fecha'
+  return <span className={`inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${dueTone[value]}`}>{value === 'sin_fecha' ? '—' : DUE_LABELS[value]}</span>
 }

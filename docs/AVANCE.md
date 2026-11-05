@@ -119,3 +119,22 @@ Aprobada con las decisiones de arriba.
 - `caseManagementCatalogs.ts` quedó **sin uso** (los catálogos ahora vienen de la base). Propongo eliminarlo; no lo borré porque pediste confirmación antes de borrar archivos.
 - Reabrir y anular desde la interfaz (solo líder): Fase 5. La edición de la gestión por el líder funciona en la ficha, pero su vista de equipo y la reasignación llegan en la Fase 5.
 - Si el caso no tiene aplicación, la lista de causas raíz queda vacía y el cierre no es posible (la base lo exige); un caso sin aplicación se corrige con el líder.
+
+## Fase 4 — Vistas del analista
+
+**Qué se hizo**
+- Migración `20261105020000_vistas_analista.sql`: vista `case_list` (`security_invoker`, respeta la RLS de quien consulta) con el caso, la gestión y el responsable en una sola fila, el **semáforo de plazo calculado en la base** (`due_status`: vencido, hoy, dos_dias, al_dia, sin_fecha, en hora de Bogotá; un plazo solo con fecha vence al final de ese día; los casos cerrados o anulados no tienen plazo) y `priority_rank` para ordenar por prioridad. Índices por responsable+estado, última gestión y fecha de auditoría.
+- Cuatro vistas, cada una un filtro sobre el estado de la lista (que sigue a la categoría del estado de gestión): **Mis casos asignados** (Asignado y En gestión = diagnóstico), **Casos pendientes** (pendiente de tercero), **Casos escalados** (al proveedor o al administrador) y **Resueltos y cerrados** (cerrados y anulados). Los contadores del menú y los resultados usan el mismo filtro y son coherentes (comprobado en el navegador).
+- **Paginación, orden, búsqueda y filtros del lado del servidor**: búsqueda por número, asunto, aplicación y usuario (con pausa de 350 ms y texto saneado), estado de gestión, prioridad, aplicación (del catálogo) y **plazo**; total exacto desde la base; columnas ordenables incluida **Plazo**. Los filtros viajan en la URL.
+- Indicadores (activos, pendientes de respuesta, próximos a vencer y vencidos) con **conteos de la base** (consultas `head`), no calculados en el navegador. «Próximos a vencer» ya no es «—»: son los casos que vencen hoy o en 2 días, con el plazo de Helpeople.
+- **Trazabilidad de mis casos** con filtros por fecha (días de Bogotá) y tipo de evento (novedades, cambios de estado, escalamientos y respuestas, cierres/reaperturas/anulaciones, asignaciones, otros) y paginación en el servidor.
+- El modo demostración implementa la misma interfaz en memoria.
+
+**Archivos**: `supabase/migrations/20261105020000_vistas_analista.sql`, `supabase/tests/local-rls-test.mjs`, `supabase/README.md`; frontend: `caseViews.ts`, `caseDisplay.ts`, `repositoryTypes.ts`, `casesRepository.ts`, `supabaseCasesRepository.ts`, `SupportCase.ts`, `CaseBadges.tsx`, `AssignedCasesTable.tsx`, `AssignedCasesFilters.tsx`, `CaseKpis.tsx`, `AssignedCasesPage.tsx`, `TraceabilityPage.tsx`, `AdminLayout.tsx`.
+
+**Pruebas**: `pnpm test:db` 130/130 (incluye la vista: visibilidad por rol, semáforo de plazo y filtrar/ordenar/paginar) + 28/28; `pnpm test` 11/11; `eslint`, `tsc -b` y `vite build` sin errores. Navegador: demostración 10/10 (contadores = resultados en las 4 vistas, búsqueda, limpiar filtros, filtro de plazo) y Supabase **simulado por HTTP** 12/12 (la bandeja pide al servidor vista, orden, límite, offset, búsqueda saneada, plazo y aplicación; el total y el menú salen de la respuesta; la trazabilidad filtra por fecha y tipo). Eso valida el cliente, no el servicio real ni el rendimiento con 20.000 casos.
+
+**Pendiente / notas**
+- `caseIndicators.ts` quedó **sin uso**; propongo eliminarlo junto con `caseManagementCatalogs.ts` (esperando tu confirmación).
+- La prueba de rendimiento con 20.000 casos se hará en la Fase 8 (requiere el volumen cargado).
+- La búsqueda usa `ilike`; con muchos casos conviene un índice `pg_trgm`, que se evaluará con el volumen real.

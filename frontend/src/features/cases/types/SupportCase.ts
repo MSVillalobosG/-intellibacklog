@@ -156,6 +156,8 @@ export type SupportCase = {
   /** Catalog id of the application; root causes are offered per application. */
   applicationId?: string
   subject?: string
+  /** Deadline status (rule 10), computed by the database in Supabase mode. */
+  dueStatus?: 'vencido' | 'hoy' | 'dos_dias' | 'al_dia' | 'sin_fecha'
   /** Normalized list status retained for compatibility with the current UI. */
   status: CaseStatus
   /** Optional source email data; these fields may be absent from an assignment. */

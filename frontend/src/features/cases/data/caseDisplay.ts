@@ -1,6 +1,6 @@
 import type { SupportCase } from '../types/SupportCase'
 
-export type SortKey = 'requestId' | 'subject' | 'application' | 'status' | 'priority' | 'lastManagedAt'
+export type SortKey = 'requestId' | 'subject' | 'application' | 'status' | 'priority' | 'lastManagedAt' | 'due'
 export type SortState = { key: SortKey; direction: 'asc' | 'desc' }
 
 const priorityRank: Record<string, number> = { Alta: 3, Media: 2, Baja: 1 }
@@ -23,6 +23,7 @@ export function sortValue(supportCase: SupportCase, key: SortKey): string | numb
     case 'status': return managementStatusOf(supportCase)
     case 'priority': return priorityRank[supportCase.operations?.priority ?? ''] ?? 0
     case 'lastManagedAt': return supportCase.dates?.lastManagedAt ?? ''
+    case 'due': return supportCase.dates?.dueDate ?? ''
   }
 }
 

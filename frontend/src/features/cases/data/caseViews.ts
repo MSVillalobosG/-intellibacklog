@@ -1,15 +1,18 @@
-import { isActive } from './caseIndicators'
 import type { SupportCase } from '../types/SupportCase'
 
-/** Predefined inbox views. They are filters over the same assigned-cases list, not separate data sources. */
+/** Predefined inbox views. Each one is a filter over the list status, which follows the management status category. */
 export type CaseViewId = 'todos' | 'pendientes' | 'escalados' | 'cerrados'
 
-export const caseViews: { id: CaseViewId; label: string; title: string; description: string; matches: (c: SupportCase) => boolean }[] = [
-  { id: 'todos', label: 'Mis casos asignados', title: 'Mis casos asignados', description: 'Todos los casos a tu cargo', matches: () => true },
-  { id: 'pendientes', label: 'Casos pendientes', title: 'Casos pendientes', description: 'Casos activos a la espera de respuesta de un tercero', matches: (c) => isActive(c) && c.status === 'Pendiente de tercero' },
-  { id: 'escalados', label: 'Casos escalados', title: 'Casos escalados', description: 'Casos marcados como escalados a N3', matches: (c) => c.operations?.escalatedToN3 === true },
-  { id: 'cerrados', label: 'Resueltos y cerrados', title: 'Casos resueltos y cerrados', description: 'Casos con cierre o anulación registrados', matches: (c) => !isActive(c) },
+export type CaseView = { id: CaseViewId; label: string; title: string; description: string; statuses: SupportCase['status'][] }
+
+export const caseViews: CaseView[] = [
+  { id: 'todos', label: 'Mis casos asignados', title: 'Mis casos asignados', description: 'Casos en diagnóstico o recién asignados', statuses: ['Asignado', 'En gestión'] },
+  { id: 'pendientes', label: 'Casos pendientes', title: 'Casos pendientes', description: 'Casos a la espera de respuesta de un tercero', statuses: ['Pendiente de tercero'] },
+  { id: 'escalados', label: 'Casos escalados', title: 'Casos escalados', description: 'Casos escalados al proveedor o al administrador', statuses: ['Escalado'] },
+  { id: 'cerrados', label: 'Resueltos y cerrados', title: 'Casos resueltos y cerrados', description: 'Casos con cierre o anulación registrados', statuses: ['Cerrado', 'Anulado'] },
 ]
+
+export const matchesView = (view: CaseView, supportCase: SupportCase) => view.statuses.includes(supportCase.status)
 
 export function parseView(value: string | null): CaseViewId {
   return caseViews.some((view) => view.id === value) ? (value as CaseViewId) : 'todos'
