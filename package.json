@@ -6,6 +6,7 @@
     "build": "npm --prefix frontend run build",
     "lint": "npm --prefix frontend run lint",
     "preview": "npm --prefix frontend run preview",
+    "test:perf": "node supabase/tests/rendimiento-test.mjs",
     "test:db": "node supabase/tests/local-rls-test.mjs && node supabase/tests/catalog-seed-test.mjs && node supabase/tests/migracion-historico-test.mjs"
   },
   "devDependencies": {

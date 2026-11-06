@@ -204,3 +204,59 @@ Aprobada con las decisiones de arriba.
 - Con 20.000 casos la lectura son 20 solicitudes de 1.000 filas y el libro se arma en memoria; no se midió el tiempo ni el consumo reales (Fase 8).
 - La hoja Historial de muchos casos puede ser grande (se lee por bloques de 50 casos).
 - El tablero no tiene botón de exportación propio: sus indicadores van en la hoja Resumen.
+
+## Fase 8 — Administración, pruebas de extremo a extremo y cierre
+
+**Qué se hizo**
+- Migración `20261105050000_administracion.sql`: los parámetros se **validan en la base** (días 1–365, horas 1–720, valores permitidos; las opciones aún no implementadas —horario hábil, prioridad desde Helpeople— no se pueden activar) y los catálogos quedan **protegidos**: un estado, tipo de error, aplicación o causa raíz no se renombra (los casos copian o usan el nombre), los estados que usan las reglas del sistema («Cerrada», «Escalado Al Proveedor», «Diagnostico SN2») no se desactivan, y nada se borra.
+- Pantallas del administrador: **Catálogos** (Aplicaciones con proveedor y equivalencias de nombre, Proveedores, Estados de gestión con su categoría de menú, Tipos de error y Causas raíz con búsqueda y paginación en el servidor) y **Parámetros**; **Usuarios** ya existía. Los mensajes de la base se muestran tal cual.
+- Migración `20261105060000_entrada_correo.sql` (C.11, **diseño sin construir**): `ingest_assignment_email` es el punto de entrada para crear casos desde el correo de asignación (origen «correo»), con control de duplicados por mensaje y por solicitud y registro en `processed_emails`; solo la ejecuta el servidor. La lectura de Outlook no está construida. El botón de **IntelliAssist** queda detrás de la bandera `VITE_INTELLIASSIST_ENABLED` (apagada por defecto; no hay backend).
+- **Pruebas de extremo a extremo en el repositorio** (`frontend/e2e/`, `pnpm e2e`): 8 archivos con 94 comprobaciones sobre los flujos del analista (recibir → gestionar → escalar → cerrar, en demostración y con Supabase simulado), bandejas, líder (tablero → inconsistencia → reasignar → exportar → reabrir), importaciones, exportación (se descarga y relee el .xlsx) y administración.
+- **Rendimiento** (`pnpm test:perf`): 20.000 casos y 100.000 eventos, como líder y con RLS, en PGlite: bandeja 84 ms, página profunda 345 ms, búsqueda 57 ms, vista completa 279 ms, inconsistencias 0,5–0,7 s, tablero 0,8 s, historial de un caso 2 ms (todos muy por debajo de los límites de la prueba).
+- README de la raíz y del frontend actualizados.
+
+**Pruebas finales**: `pnpm test:db` 168 + 44 + 18 · `pnpm test:perf` 14/14 · `pnpm --dir frontend test` 26/26 · `pnpm lint` y `pnpm build` sin errores · `pnpm --dir frontend e2e` 8/8 archivos.
+
+## Tabla final de cumplimiento
+
+«Verificado localmente» significa PostgreSQL local (PGlite) con `auth.uid()` simulado y/o navegador con HTTP simulado. **Nada se probó contra un proyecto Supabase real**: es el principal pendiente de puesta en marcha.
+
+| Requisito (definición de terminado y especificación) | Estado | Evidencia |
+|---|---|---|
+| Las 26 columnas del Excel existen y se llenan como indica C.2.1 | Cumple (verificado localmente) | Fases 1, 3, 5; vista `case_full` y su prueba (40 casos); migración del histórico con las 26 columnas; exportación con los nombres y el orden originales (`excelExport.test.ts`, `exportacion.mjs`) |
+| Listas de `parametros` y catálogo de causas raíz en catálogos administrables | Cumple | 8 estados, 6 tipos de error, 6 estados de Helpeople, 7 proveedores, 27 aplicaciones y **903** causas raíz (904 filas de datos y una vacía; la especificación decía 905); pantalla de Catálogos; `catalog-seed-test.mjs`, `administracion.mjs` |
+| El analista solo ve y edita sus casos; no cierra sin los campos obligatorios, ni desde la interfaz ni desde la API | Cumple (verificado localmente) | RLS y trigger de cierre: `local-rls-test.mjs` secciones 2, 3, 6 y 7 (la validación no se puede saltar ni siendo propietario de la base; solo una carga de histórico marcada y sin usuario la relaja); asistente de cierre (`analista-demo.mjs`) |
+| Todo cambio queda en un historial que nadie puede editar ni borrar | Cumple (verificado localmente) | `case_audit_log` de solo inserción (sección 9: ni el propietario de la tabla puede); eventos automáticos por campo; pestaña Historial |
+| Líder: tablero, vista completa con las columnas del Excel, inconsistencias, reasignación, exportación con fechas reales | Cumple (verificado localmente) | Fase 5 (`dashboard_metrics`, `case_full`, `case_inconsistencies`, 44 comprobaciones sobre los 40 casos demo) y Fase 7; `lider.mjs`, `exportacion.mjs` |
+| La migración del histórico carga los casos sin duplicar y con informe | Cumple (verificado localmente con el Excel real) | 1.958 filas → **1.957** casos migrados y 1 rechazado (ID repetido); idempotente; informe previo y final; `migracion-historico-test.mjs` 18/18 |
+| El reporte de Helpeople se importa periódicamente y actualiza estados y vencimientos | Cumple (verificado localmente) | `import_helpeople_batch` (sección 12: actualiza, omite las que no son de N2, «sin registrar» o crea según parámetro, idempotente) y pantalla Importaciones (`importaciones.mjs`) |
+| Lint, tipos, pruebas y build sin errores | Cumple | Ver «Pruebas finales» |
+| `docs/AVANCE.md` y `README.md` actualizados con la tabla de cumplimiento | Cumple | Este documento y los README |
+| Roles y permisos de C.3 (RLS) | Cumple con una decisión | El **administrador no ve casos** (decisión 9, contra lo que decía C.3); el líder gestiona, reasigna, reabre y anula; nadie borra casos ni edita historial; importar/exportar por permiso |
+| Reglas de negocio C.5 (1–11) | Cumple (verificado localmente) | Unicidad por área, ticket para escalar, respuesta del proveedor, N3 con fecha automática, cierre, causa raíz por aplicación, historial inmutable, reapertura solo del líder con motivo, 9 reglas de inconsistencia, semáforo de plazo y normalización de catálogos/Sí-No |
+| Paginación, filtros y orden del lado del servidor; con 20.000 casos fluido | Cumple (verificado localmente) | `rendimiento-test.mjs`; consultas en 2–800 ms con 20.000 casos; no se midió en un Supabase real ni con muchos usuarios simultáneos |
+| Importaciones C.7 (histórico, catálogo, Helpeople) | Cumple con una decisión | Histórico: script local por lotes (decisión 11); catálogo y Helpeople: pantalla del líder. La lectura de un `.xlsx` muy grande en el navegador no se midió |
+| Exportación C.8 | Cumple (verificado localmente) | Mismos nombres y orden, valores reales, encabezado fijo, filtros, anchos, hojas Resumen e Historial, respeta los filtros |
+| Seguridad: sin secretos en el código; variables en `.env.example` | Cumple | Exploración del código y del paquete sin claves privilegiadas; la función `admin-users` es la única con la clave de servicio, en el servidor |
+| Accesibilidad básica | Parcial | Etiquetas en campos, foco visible de MUI, diálogos con título accesible, tablas con nombre, navegación con teclado en filas y menús, estados nunca solo por color. **No se hizo auditoría automática ni con lector de pantalla** |
+| Pruebas: unitarias, de base de datos y de extremo a extremo (analista y líder) | Cumple | 26 unitarias, 168+44+18 de base de datos, 14 de rendimiento y 94 e2e (8 archivos) |
+| Entorno de demostración y «Analista Demo» siguen funcionando | Cumple | `analista-demo.mjs`, `bandejas-demo.mjs` |
+| C.11 Fuera de alcance (diseñar sin construir): correos, IA, aprendizaje | Diseñado | `processed_emails`, `ingest_assignment_email` (probada), bandera `VITE_INTELLIASSIST_ENABLED`; el aprendizaje «Aprende mirando» no se diseñó (no hay especificación) |
+| **Probado contra un proyecto Supabase real** | **Pendiente** | Hay que ejecutar las migraciones, desplegar `admin-users`, cargar datos y repetir los flujos en un proyecto real; la función Edge nunca se ejecutó |
+
+### Decisiones C.10 siguen con su valor por defecto (confirmar con el líder)
+1. Tiempo de solución en minutos **calendario** (parámetro fijo; el horario hábil no está implementado).
+2. Solicitudes de Helpeople que no existen: **«sin registrar»** (parámetro editable: `crear`).
+3. Umbrales: **5 días** sin gestión y **5 días** sin respuesta del proveedor (editables).
+4. Primera respuesta SN2: **primer evento hecho por un usuario** (novedad o cambio).
+5. Prioridad: **la define el analista**.
+
+### Archivos sin uso, propuestos para eliminar (esperan tu confirmación)
+`frontend/src/features/cases/data/caseManagementCatalogs.ts` y `frontend/src/features/cases/data/caseIndicators.ts` (reemplazados por los catálogos de la base y por los conteos del servidor).
+
+### Otros pendientes conocidos
+- **686** causas raíz del histórico quedaron «sin mapear» (el texto original se conserva) y se corrigen una a una desde la ficha; no hay pantalla de corrección masiva.
+- No hay pantalla para **crear un caso a mano** (el permiso `cases.create` existe); los casos entran por importación, migración o, a futuro, correo.
+- Recuperación y cambio de contraseña, e inicio de sesión por usuario de red (hoy es por correo), siguen pendientes (ver `supabase/README.md`).
+- Tablas de **equipos**: «equipo» del líder es todo el área.
+- Tipos TypeScript generados desde la base (`supabase gen types`).

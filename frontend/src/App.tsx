@@ -11,6 +11,8 @@ import DashboardPage from './features/leader/DashboardPage'
 import FullViewPage from './features/leader/FullViewPage'
 import ImportsPage from './features/leader/ImportsPage'
 import InconsistenciesPage from './features/leader/InconsistenciesPage'
+import CatalogsPage from './features/admin/CatalogsPage'
+import ParametersPage from './features/admin/ParametersPage'
 import UsersPage from './features/users/UsersPage'
 
 function App() {
@@ -38,6 +40,12 @@ function App() {
               </Route>
               <Route element={<RequirePermission permissions={['users.manage']} />}>
                 <Route path="admin/users" element={<UsersPage />} />
+              </Route>
+              <Route element={<RequirePermission permissions={['catalogs.manage']} />}>
+                <Route path="admin/catalogs" element={<CatalogsPage />} />
+              </Route>
+              <Route element={<RequirePermission permissions={['parameters.manage']} />}>
+                <Route path="admin/parameters" element={<ParametersPage />} />
               </Route>
               <Route path="profile" element={<ProfilePage />} />
               <Route path="*" element={<Navigate to="/" replace />} />

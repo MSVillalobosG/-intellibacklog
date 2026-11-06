@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined'
-import { Box, Button, Tooltip, Typography } from '@mui/material'
-import { INTELLIASSIST_ENDPOINT, isIntelliAssistAvailable } from '../data/intelliAssistService'
+import { Alert, Box, Button, Tooltip, Typography } from '@mui/material'
+import { INTELLIASSIST_ENDPOINT, isIntelliAssistAvailable, requestIntelliAssistDraft } from '../data/intelliAssistService'
 
 /** Entry point for IntelliAssist drafts. Disabled until the backend service in intelliAssistService.ts exists. */
 function IntelliAssistCard() {
+  const [message, setMessage] = useState<string | null>(null)
   return (
     <Box className="rounded-xl border border-violet-200 bg-violet-50/60 p-3.5">
       <Box className="flex items-center gap-2">
@@ -19,11 +21,13 @@ function IntelliAssistCard() {
       </Typography>
       <Tooltip title={isIntelliAssistAvailable ? '' : 'Disponible cuando el backend de IntelliAssist esté conectado'}>
         <span className="mt-2.5 inline-block">
-          <Button size="small" variant="outlined" disabled={!isIntelliAssistAvailable} startIcon={<AutoAwesomeOutlinedIcon />}>
+          <Button size="small" variant="outlined" disabled={!isIntelliAssistAvailable} startIcon={<AutoAwesomeOutlinedIcon />}
+            onClick={() => requestIntelliAssistDraft({ id: 'n/a', status: 'Asignado' }, 'closing-message').then(() => setMessage(null), (cause: unknown) => setMessage(cause instanceof Error ? cause.message : 'No se pudo generar el borrador.'))}>
             Generar borrador
           </Button>
         </span>
       </Tooltip>
+      {message && <Alert severity="info" className="mt-2" role="status">{message}</Alert>}
     </Box>
   )
 }

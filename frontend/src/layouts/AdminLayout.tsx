@@ -29,6 +29,8 @@ import TaskAltOutlinedIcon from '@mui/icons-material/TaskAltOutlined'
 import { caseViews, getView, parseView, type CaseViewId } from '../features/cases/data/caseViews'
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined'
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined'
+import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined'
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
 import { casesRepository } from '../features/cases/data/casesRepository'
@@ -78,7 +80,11 @@ function buildNavigation(isTeam: boolean): NavGroup[] {
     },
     {
       title: 'Administración',
-      items: [{ label: 'Gestión de usuarios', icon: <GroupOutlinedIcon />, to: '/admin/users', permissions: ['users.manage'] }],
+      items: [
+        { label: 'Gestión de usuarios', icon: <GroupOutlinedIcon />, to: '/admin/users', permissions: ['users.manage'] },
+        { label: 'Catálogos', icon: <CategoryOutlinedIcon />, to: '/admin/catalogs', permissions: ['catalogs.manage'] },
+        { label: 'Parámetros', icon: <TuneOutlinedIcon />, to: '/admin/parameters', permissions: ['parameters.manage'] },
+      ],
     },
     {
       title: 'Cuenta',
@@ -93,6 +99,8 @@ function getModuleHeading(pathname: string, viewParam: string | null, isTeam: bo
     return { title: 'Gestión del caso', description: 'Actualiza la gestión y consulta la trazabilidad del caso' }
   }
   if (pathname === '/activity') return { title: 'Trazabilidad', description: 'Eventos registrados en la base de datos para los casos que puedes consultar' }
+  if (pathname === '/admin/catalogs') return { title: 'Catálogos', description: 'Aplicaciones, proveedores, estados de gestión, tipos de error y causas raíz' }
+  if (pathname === '/admin/parameters') return { title: 'Parámetros', description: 'Umbrales de inconsistencias y reglas de la importación de Helpeople' }
   if (pathname === '/admin/users') return { title: 'Gestión de usuarios', description: 'Crea cuentas, asigna roles y activa o desactiva usuarios' }
   if (pathname === '/dashboard') return { title: 'Tablero', description: 'Indicadores de la operación del equipo, calculados en la base de datos' }
   if (pathname === '/full') return { title: 'Vista completa', description: 'Todos los casos con las columnas del Excel original' }

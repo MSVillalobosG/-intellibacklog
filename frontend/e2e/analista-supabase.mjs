@@ -1,0 +1,86 @@
+// Prueba de extremo a extremo (Playwright). La ejecuta `pnpm e2e` (ver e2e/run.mjs): levanta la app en modo demostración y
+// en modo Supabase con las respuestas HTTP SIMULADAS en la propia prueba (no hay servicio real). Valida el código del cliente.
+import { chromium } from 'playwright-core'
+import { tmpdir } from 'node:os'
+const DEMO = process.env.E2E_DEMO ?? 'http://localhost:5174'
+const MOCK = process.env.E2E_MOCK ?? 'http://localhost:5191'
+const TMP = process.env.E2E_TMP ?? tmpdir()
+const b = await chromium.launch(); const errs = []
+const jwt = (sub) => 'x.' + Buffer.from(JSON.stringify({ sub, role: 'authenticated', exp: 4102444800 })).toString('base64url') + '.y'
+const UID = '11111111-1111-1111-1111-111111111111'
+const log = []; let closeFails = true
+const p = await b.newPage({ viewport: { width: 1500, height: 1000 } })
+p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errs.push(m.text())); p.on('pageerror', (e) => errs.push(String(e)))
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'content-range', 'content-type': 'application/json' }
+const ok = (name, cond, extra = '') => console.log((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : ' ' + extra))
+await p.route('http://localhost:54321/**', async (route) => {
+  const req = route.request(); const url = new URL(req.url()); const path = url.pathname; const method = req.method()
+  if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+  let body = null; try { body = req.postDataJSON() } catch { /* sin cuerpo */ }
+  if (path.startsWith('/rest/v1') && method !== 'GET') log.push({ method, path, body })
+  const user = { id: UID, email: 'ana@example.test', aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' }
+  if (path === '/auth/v1/token') return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ access_token: jwt(UID), token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: 'r', user }) })
+  if (path === '/auth/v1/user') return route.fulfill({ status: 200, headers: cors, body: JSON.stringify(user) })
+  const single = (req.headers()['accept'] || '').includes('pgrst.object')
+  const json = (data, extra = {}, status = 200) => route.fulfill({ status: typeof extra === 'number' ? extra : status, headers: { ...cors, ...(typeof extra === 'object' ? extra : {}) }, body: JSON.stringify(data) })
+  if (path === '/rest/v1/profiles') { const row = { id: UID, username: 'ana', full_name: 'Ana Analista', email: 'ana@example.test', is_active: true }; return json(single ? row : [row]) }
+  if (path === '/rest/v1/user_roles') return json([{ roles: { code: 'ANALYST_N2', role_permissions: ['cases.read.own', 'cases.manage.own', 'audit.read.own'].map((permission) => ({ permission })) } }])
+  if (path === '/rest/v1/case_list') return method === 'HEAD' ? route.fulfill({ status: 200, headers: { ...cors, 'content-range': '*/1' } }) : json([{ id: 'c1', request_id: 'REQ-100', subject: 'Caso de prueba', application: 'APP ALFA', status: 'En gestión', owner_id: UID, owner_name: 'Ana Analista', priority: 'Alta', management_status: 'Diagnostico SN2', helpeople_status: 'Abierta', due_eff: '2026-10-01T10:00:00+00:00', due_status: 'vencido' }], { 'content-range': '0-0/1' })
+  if (path === '/rest/v1/applications') return json([{ name: 'APP ALFA' }])
+  if (path === '/rest/v1/cases' && method === 'GET') {
+    const row = { id: 'c1', request_id: 'REQ-100', provider_service_number: null, subject: 'Caso de prueba', application: 'APP ALFA', application_id: 'app1', status: 'En gestión', affected_user: 'Usuario X', owner_id: UID, owner: { full_name: 'Ana Analista' }, origin: 'manual', due_at: '2026-10-01T10:00:00+00:00', related_request_ids: [],
+      case_management: { priority: 'Alta', current_management_status: 'Diagnostico SN2', case_status: 'Abierta', last_managed_at: '2026-10-22T09:15:00+00:00', escalated_to_n3: false } }
+    return json(single ? row : [row])
+  }
+  if (path === '/rest/v1/cases') return json([{ id: 'c1' }])
+  if (path === '/rest/v1/case_management' && method === 'PATCH') {
+    if (body?.current_management_status === 'Cerrada' && closeFails) { closeFails = false; return json({ code: 'P0001', message: 'No se puede cerrar el caso. Falta: causa raíz.', details: null, hint: null }, 400) }
+    return json([{ case_id: 'c1' }])
+  }
+  if (path.startsWith('/rest/v1/rpc/')) return route.fulfill({ status: 204, headers: cors })
+  if (path === '/rest/v1/management_statuses') return json([['Diagnostico SN2', 'en_gestion', false], ['Escalado Al Proveedor', 'escalado', false], ['Cerrada', 'cerrado', true]].map(([name, category, is_closing]) => ({ name, category, is_closing })))
+  if (path === '/rest/v1/error_types') return json([{ name: 'Error de Aplicación' }, { name: 'Error de Usuario' }])
+  if (path === '/rest/v1/root_cause_catalog') return json([{ id: 'rc1', code: 'AL1', group_name: 'Tecnológico', final_cause: 'Falla de aplicación - prueba' }])
+  if (path === '/rest/v1/case_audit_log') return json([{ id: 1, case_id: 'c1', event_type: 'CASE_CREATED', description: 'Caso creado: REQ-100', actor_name: 'Líder', created_at: '2026-10-20T10:00:00+00:00', field: null }])
+  return route.fulfill({ status: 404, headers: cors, body: '{}' })
+})
+await p.goto(`${MOCK}/`); await p.waitForURL(/login/)
+await p.getByLabel('Correo electrónico').fill('ana@example.test'); await p.getByLabel('Contraseña', { exact: true }).fill('x'); await p.getByRole('button', { name: 'Iniciar sesión' }).click()
+await p.waitForSelector('table')
+await p.goto(`${MOCK}/cases/c1`); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+ok('muestra plazo vencido (vence 2026-10-01 y hoy es posterior)', await p.getByText('Vencido').first().isVisible())
+ok('muestra estado de Helpeople de solo lectura', await p.getByText('Abierta').first().isVisible())
+// novedad -> rpc
+await p.getByRole('button', { name: 'Agregar novedad' }).click(); await p.getByRole('dialog').getByLabel('Novedad').fill('Probando la novedad'); await p.getByRole('dialog').getByRole('button', { name: 'Guardar novedad' }).click()
+await p.getByText('Novedad registrada en el historial.').waitFor()
+const note = log.find((l) => l.path.endsWith('/rpc/add_case_note'))
+ok('la novedad llama a add_case_note con el caso y el texto', note && note.body.p_case_id === 'c1' && note.body.p_text === 'Probando la novedad', JSON.stringify(note))
+// N3 -> rpc
+await p.getByRole('button', { name: 'Escalar a N3', exact: true }).click(); await p.getByRole('dialog').getByRole('button', { name: 'Escalar a N3', exact: true }).click(); await p.getByText('Caso escalado a N3.').waitFor()
+ok('N3 llama a escalate_to_n3', log.some((l) => l.path.endsWith('/rpc/escalate_to_n3') && l.body.p_case_id === 'c1'))
+// escalar proveedor: ticket en cases y luego estado
+await p.getByRole('button', { name: 'Escalar al proveedor' }).click(); await p.getByRole('dialog').getByLabel(/Ticket del proveedor/).fill('TKT-9'); await p.getByRole('dialog').getByRole('button', { name: 'Escalar al proveedor' }).click(); await p.getByText('Caso escalado al proveedor.').waitFor()
+const iT = log.findIndex((l) => l.path === '/rest/v1/cases' && l.body?.provider_service_number === 'TKT-9')
+const iS = log.findIndex((l) => l.path === '/rest/v1/case_management' && l.body?.current_management_status === 'Escalado Al Proveedor')
+ok('primero guarda el ticket y luego cambia el estado', iT >= 0 && iS > iT, JSON.stringify(log))
+// cerrar: el servidor rechaza la primera vez y se muestra su mensaje
+await p.getByRole('button', { name: 'Cerrar caso', exact: true }).click(); const cl = p.getByRole('dialog', { name: 'Cerrar caso' })
+await cl.getByLabel(/Tipo de error/).click(); await p.getByRole('option', { name: 'Error de Usuario' }).click()
+await cl.getByLabel(/Causa raíz/).click(); await p.getByRole('option').first().click()
+for (const q of ['¿Afectó al cliente?', '¿Resultó en primera entrega?', '¿Requirió corrección?', '¿Causó indisponibilidad?']) await cl.getByRole('group', { name: q }).getByRole('button', { name: 'No' }).click()
+await cl.getByRole('button', { name: 'Cerrar caso', exact: true }).click()
+await cl.getByText('No se puede cerrar el caso. Falta: causa raíz.').waitFor()
+ok('un rechazo de la base se muestra tal cual y el asistente sigue abierto', await cl.isVisible())
+await cl.getByRole('button', { name: 'Cerrar caso', exact: true }).click(); await p.getByText(/Caso cerrado\./).waitFor()
+const closes = log.filter((l) => l.path === '/rest/v1/case_management' && l.body?.current_management_status === 'Cerrada')
+ok('el cierre envía todos los campos en un solo UPDATE (la base valida)', closes.length === 2 && ['error_type', 'root_cause_id', 'customer_affected', 'caused_outage', 'correction_applied', 'resolved_on_first_delivery'].every((k) => k in closes[1].body) && closes[1].body.root_cause_id === 'rc1', JSON.stringify(closes[1]))
+// guardar la gestión: solo viajan campos cambiados
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+const before = log.length
+await p.getByRole('button', { name: 'Media' }).click(); await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getByText(/Cambios guardados|No hay cambios/).waitFor()
+const saved = log.slice(before).filter((l) => l.path === '/rest/v1/case_management')
+ok('guardar la gestión envía solo la prioridad cambiada', saved.length === 1 && JSON.stringify(saved[0].body) === '{"priority":"Media"}', JSON.stringify(saved))
+// El rechazo simulado del cierre se registra a propósito con console.error (diagnóstico); no cuenta como error inesperado.
+const unexpected = errs.filter((e) => !/No se pudo cerrar el caso/.test(e))
+ok('sin errores de consola inesperados', unexpected.length === 0, JSON.stringify(unexpected.slice(0, 3)))
+await b.close()
