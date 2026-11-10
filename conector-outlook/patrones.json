@@ -1,0 +1,13 @@
+{
+  "_nota": "PROVISIONAL: son patrones de ejemplo. Ajústalos con un correo real de asignación de Helpeople (usa `python conector.py --volcar 3`). Cada campo acepta varias expresiones regulares; se usa el primer grupo de captura de la primera que coincida, buscando primero en el asunto y luego en el cuerpo.",
+  "request_id": [
+    "(?i)IDSOLICITUD\\s*[:=]\\s*(\\d{4,})",
+    "(?i)solicitud\\s*(?:n[o°º.]*|n[uú]mero|#)?\\s*[:\\-]?\\s*(\\d{5,})"
+  ],
+  "application": [
+    "(?i)aplicaci[oó]n\\s*[:=]\\s*([^\\r\\n]+)"
+  ],
+  "affected_user": [
+    "(?i)(?:usuario afectado|solicitante)\\s*[:=]\\s*([^\\r\\n]+)"
+  ]
+}
