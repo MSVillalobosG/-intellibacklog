@@ -64,7 +64,7 @@ def main() -> int:
                               cuerpo=c.cuerpo, destinatario=c.destinatario, patrones=patrones, dueno_fijo=args.dueno_fijo) for c in correos]
     print(f"{len(mensajes)} correo(s) en «{args.carpeta}» de los últimos {args.desde_dias} días.")
     for m in mensajes:
-        print(f"  solicitud={m['request_id'] or '—'} · app={m['application'] or '—'} · dueño={m['owner_username'] or '—'} · {m['subject'][:60]}")
+        print(f"  solicitud={m['request_id'] or '—'} · orden={m['order_number'] or '—'} · dueño={m['owner_username'] or m['owner_name'] or '—'} · usuario={m['affected_user'] or '—'} · {(m['case_subject'] or '')[:50]}")
 
     if not args.enviar:
         print("\nSimulacro: no se envió nada. Usa --enviar cuando los datos extraídos sean correctos.")

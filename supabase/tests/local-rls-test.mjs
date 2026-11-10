@@ -372,19 +372,37 @@ check('el administrador agrega una equivalencia de nombre de aplicación', !(awa
   && rowsOf(await as('L', `select public.resolve_application('alfa-antigua') as r`))[0].r !== null)
 
 // ---------------------------------------------------------------------------
-console.log('\n# 14. Punto de entrada para crear casos desde el correo (diseño, sin lector de Outlook)')
-const ingest = (...a) => sudo(`select public.ingest_assignment_email($1,$2,$3,$4,$5,$6,$7,$8) as r`, [...a, ...Array(8 - a.length).fill(null)]).then((x) => x.rows[0].r, (x) => ({ error: x.message }))
-let mail = await ingest('msg-1', '2026-11-05T10:00:00-05:00', 'Asignación de solicitud', 'C-9001', 'App-Alfa', 'USER-A', 'Solicitante de prueba', 'Descripción de prueba')
-check('un correo de asignación crea el caso con origen «correo», aplicación resuelta, dueño y fecha de recepción', mail.status === 'creado' && mail.assigned === true
-  && (await sudo(`select origin, application, owner_id, received_at from public.cases where request_id='C-9001'`)).rows.every((r) => r.origin === 'correo' && r.application === 'APP ALFA' && r.owner_id === U.A && r.received_at))
-check('el mismo mensaje no se procesa dos veces', (await ingest('msg-1', null, 's', 'C-9001', null, null)).status === 'duplicado' && (await sudo(`select count(*)::int n from public.cases where request_id='C-9001'`)).rows[0].n === 1)
-mail = await ingest('msg-2', null, 'Otro correo con la misma solicitud', 'C-9001', 'APP ALFA', 'user-a')
+console.log('\n# 14. Correo de asignación de Helpeople (el lector de Outlook corre aparte)')
+const ANA = '00000000-0000-0000-0000-0000000000e1'
+await sudo(`insert into auth.users values ($1, 'ana@example.test')`, [ANA])
+await sudo(`insert into public.profiles (id, username, full_name, email) values ($1, 'analista-ana', 'Ana María Prueba Gómez', 'ana@example.test')`, [ANA])
+await sudo(`insert into public.user_roles select $1, id from public.roles where code = 'ANALYST_N2'`, [ANA])
+const ingest = (o = {}) => {
+  const d = { id: 'msg-1', at: '2026-10-23T15:19:00-05:00', subject: 'Asignación de Servicio No. 515752', req: '515752', order: '514911', user: 'user-a', name: null, to: 'user-a@example.test',
+    who: 'Solicitante de prueba', phone: '1111 - EXT 1111', loc: 'Sede Principal', desc: 'Solicito apoyo con una operación de prueba.', cs: 'Solicito apoyo con una operación de prueba.', ...o }
+  return sudo(`select public.ingest_assignment_email($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) as r`, [d.id, d.at, d.subject, d.req, d.order, d.user, d.name, d.to, d.who, d.phone, d.loc, d.desc, d.cs]).then((x) => x.rows[0].r, (x) => ({ error: x.message }))
+}
+let mail = await ingest()
+const created = (await sudo(`select origin, order_number, subject, email_subject, assigned_recipient, affected_user, phone, location, description, owner_id, application, received_at from public.cases where request_id='515752'`)).rows[0]
+check('un correo de asignación crea el caso con origen «correo», número de orden, datos del solicitante, dueño y fecha de recepción', mail.status === 'creado' && mail.assigned === true
+  && created.origin === 'correo' && created.order_number === '514911' && created.affected_user === 'Solicitante de prueba' && created.phone === '1111 - EXT 1111'
+  && created.location === 'Sede Principal' && created.owner_id === U.A && created.email_subject === 'Asignación de Servicio No. 515752' && created.assigned_recipient === 'user-a@example.test' && created.received_at)
+check('la aplicación no viene en el correo: el caso queda sin aplicación hasta el reporte de Helpeople', created.application === null)
+check('el mismo mensaje no se procesa dos veces', (await ingest()).status === 'duplicado' && (await sudo(`select count(*)::int n from public.cases where request_id='515752'`)).rows[0].n === 1)
+mail = await ingest({ id: 'msg-2' })
 check('otro mensaje con una solicitud existente no duplica el caso y queda registrado', mail.status === 'duplicado' && (await sudo(`select status from public.processed_emails where message_id='msg-2'`)).rows[0].status === 'duplicado')
-mail = await ingest('msg-3', null, 'Sin número', null, 'APP ALFA', 'user-a')
+mail = await ingest({ id: 'msg-3', req: null, subject: 'Otro asunto' })
 check('un correo sin número de solicitud se rechaza con su motivo', mail.status === 'rechazado' && /número de solicitud/.test(mail.reason))
-mail = await ingest('msg-4', null, 'Aplicación rara', 'C-9004', 'Aplicación inventada', 'user-a')
-check('una aplicación fuera del catálogo se crea sin aplicación enlazada (el líder debe corregirla) y queda registrada', mail.status === 'creado' && (await sudo(`select application, application_id from public.cases where request_id='C-9004'`)).rows[0].application_id === null)
-check('los usuarios de la plataforma no pueden ejecutar la entrada de correo ni leer los correos', Boolean((await rpc('L', 'ingest_assignment_email', ['m', null, 's', 'C-1', null, null, null, null])).error) && Boolean((await as('L', 'select * from public.processed_emails')).error))
+mail = await ingest({ id: 'msg-4', req: '600001', user: 'nadie-conocido', name: 'Ana María Prueba Gómez', to: null })
+check('si el usuario del correo no coincide, el dueño se busca por el nombre del saludo contra el nombre del perfil', mail.status === 'creado' && (await sudo(`select owner_id from public.cases where request_id='600001'`)).rows[0].owner_id === ANA)
+mail = await ingest({ id: 'msg-5', req: '600002', user: 'nadie-conocido', name: 'Persona Inexistente' })
+check('sin coincidencia el caso queda sin asignar (no se adivina)', mail.status === 'creado' && mail.assigned === false)
+await sudo(`insert into public.helpeople_requests (area_id, request_id, application) values (public.default_area_id(), '515752', 'App-Alfa')`)
+const impHp = rowsOf(await rpc('L', 'start_import', ['helpeople', 'reporte.xlsx']))[0].r
+await rpc('L', 'import_helpeople_batch', [impHp, JSON.stringify([{ request_id: '515752', application: 'APP ALFA', order_status: 'Abierta', order_number: '999', due_at: '2026-12-01T10:00:00-05:00' }])])
+const filled = (await sudo(`select application, order_number from public.cases where request_id='515752'`)).rows[0]
+check('el reporte de Helpeople completa la aplicación del caso creado por correo y conserva su número de orden', filled.application === 'APP ALFA' && filled.order_number === '514911')
+check('los usuarios de la plataforma no pueden ejecutar la entrada de correo ni leer los correos', Boolean((await rpc('L', 'ingest_assignment_email', ['m', null, 's', 'C-1', null, null, null, null, null, null, null, null, null])).error) && Boolean((await as('L', 'select * from public.processed_emails')).error))
 
 console.log(failures === 0 ? `\nTodas las comprobaciones pasaron (${total}).` : `\n${failures} de ${total} comprobación(es) fallaron.`)
 process.exit(failures === 0 ? 0 : 1)

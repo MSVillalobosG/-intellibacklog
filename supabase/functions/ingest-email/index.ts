@@ -44,10 +44,15 @@ Deno.serve(async (req) => {
       p_received_at: received && !Number.isNaN(Date.parse(received)) ? received : null,
       p_subject: text(raw.subject, 500),
       p_request_id: text(raw.request_id, 80),
-      p_application: text(raw.application, 120),
+      p_order_number: text(raw.order_number, 80),
       p_owner_username: text(raw.owner_username, 60),
+      p_owner_name: text(raw.owner_name, 200),
+      p_recipient: text(raw.recipient, 200),
       p_affected_user: text(raw.affected_user, 200),
+      p_phone: text(raw.phone, 80),
+      p_location: text(raw.location, 200),
       p_description: text(raw.description, 4000),
+      p_case_subject: text(raw.case_subject, 300),
     })
     results.push(error ? { message_id: messageId, status: 'rechazado', reason: error.message } : { message_id: messageId, ...data })
   }

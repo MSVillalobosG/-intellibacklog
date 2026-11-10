@@ -6,7 +6,7 @@ Flujo: `Outlook (COM)` → `conector.py` (extrae los datos) → función Edge `i
 
 ## Configuración inicial (una vez)
 
-1. **Servidor** (Supabase): ejecuta las migraciones (incluida `20261105060000_entrada_correo.sql`), define el secreto y despliega:
+1. **Servidor** (Supabase): ejecuta las migraciones (incluida `20261110000000_correo_asignacion.sql`), define el secreto y despliega:
    ```
    supabase secrets set INGEST_TOKEN=<cadena aleatoria de 32+ caracteres>
    supabase functions deploy ingest-email --no-verify-jwt
@@ -21,18 +21,26 @@ Flujo: `Outlook (COM)` → `conector.py` (extrae los datos) → función Edge `i
 ## Uso (por defecto: buzón `mvillalobos@credicorpcapital.com`, carpeta `Prueba correos`)
 
 ```
-python conector.py --volcar 3     # 1) ver asunto y cuerpo crudos para ajustar patrones.json
-python conector.py --listar       # 2) simulacro: qué datos se extraerían (no envía nada)
-python conector.py --enviar       # 3) enviar a la plataforma
+python conector.py --listar       # 1) simulacro: qué datos se extraerían (no envía nada)
+python conector.py --enviar       # 2) enviar a la plataforma
+python conector.py --volcar 3     # si algo no se extrae bien: ver asunto y cuerpo crudos
 ```
 Opciones: `--cuenta`, `--carpeta` (admite «A/B»), `--desde-dias 7`, `--dueno-fijo usuario`. La cuenta se busca sin distinguir mayúsculas y acepta el nombre sin dominio; si no la encuentra lista las cuentas disponibles.
 
-## Qué se extrae y qué falta confirmar
+## Qué se extrae (formato real del correo de Helpeople)
 
-- **Dueño**: el destinatario «Para» del correo (decisión 3); su usuario es la parte antes de la `@` y **debe coincidir con el usuario del perfil** del analista. Sin coincidencia el caso queda sin asignar.
-- **Número de solicitud, aplicación y usuario afectado**: salen de `patrones.json` (expresiones regulares). **Los patrones incluidos son provisionales**: no conozco el formato real de los correos de Helpeople. Usa `--volcar` con un correo real, ajusta los patrones y comprueba con `--listar` antes de `--enviar`. Un correo sin número de solicitud se rechaza (no se inventa).
-- La hora de recepción se toma de Outlook y se interpreta como hora de Bogotá.
-- Una aplicación que no esté en el catálogo crea el caso sin aplicación enlazada (el líder la corrige).
+| Dato | De dónde sale | Dónde queda en el caso |
+|---|---|---|
+| Número de **solicitud** | Asunto «Asignación de Servicio No. 515752» | `IDSOLICITUD` (obligatorio: sin él el correo se rechaza) |
+| Número de **orden de servicio** | Cuerpo «la orden de servicio No.514911 ha sido asignada…» | `order_number` |
+| Usuario afectado, teléfono, ubicación | Líneas `Usuario:`, `Teléfono:`, `Ubicación:` | datos de la solicitud original |
+| Descripción | Texto tras «Descripción de la solicitud:» hasta «Para ir a la Solicitud» | descripción; el **asunto del caso** es la descripción sin el saludo (el analista lo puede editar) |
+| Dueño | Destinatario «Para» (usuario = parte antes de la `@`); si no coincide con un perfil, el nombre del saludo «Estimado(a), …» contra el nombre del perfil | responsable; si no hay coincidencia queda sin asignar |
+| Fecha de recepción | Hora de recepción de Outlook, tomada como hora de Bogotá | recepción por SN2 |
+
+- La **aplicación no viene en el correo**: el caso nace sin aplicación y se completa cuando se importa el reporte de Helpeople (que sí la trae).
+- Asumo que el número del **asunto** es la solicitud y el del **cuerpo** la orden de servicio: en el Excel ambas series están en el mismo rango y se parecen (la orden es unos cientos menos que la solicitud), igual que 515752 y 514911. **Confírmalo.**
+- Los patrones están en `patrones.json` por si el formato cambia.
 
 ## Pruebas
 

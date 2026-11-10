@@ -1,13 +1,10 @@
 {
-  "_nota": "PROVISIONAL: son patrones de ejemplo. Ajústalos con un correo real de asignación de Helpeople (usa `python conector.py --volcar 3`). Cada campo acepta varias expresiones regulares; se usa el primer grupo de captura de la primera que coincida, buscando primero en el asunto y luego en el cuerpo.",
-  "request_id": [
-    "(?i)IDSOLICITUD\\s*[:=]\\s*(\\d{4,})",
-    "(?i)solicitud\\s*(?:n[o°º.]*|n[uú]mero|#)?\\s*[:\\-]?\\s*(\\d{5,})"
-  ],
-  "application": [
-    "(?i)aplicaci[oó]n\\s*[:=]\\s*([^\\r\\n]+)"
-  ],
-  "affected_user": [
-    "(?i)(?:usuario afectado|solicitante)\\s*[:=]\\s*([^\\r\\n]+)"
-  ]
+  "_nota": "Formato del correo de asignación de Helpeople: asunto «Asignación de Servicio No. 515752»; cuerpo con «la orden de servicio No.514911 ha sido asignada a ud», Usuario, Teléfono, Ubicación y «Descripción de la solicitud:». Se usa el primer grupo de captura de la primera expresión que coincida (asunto primero, luego cuerpo). La aplicación no viene en el correo.",
+  "request_id": ["(?i)Asignaci[oó]n de Servicio\\s*No\\.?\\s*(\\d+)"],
+  "order_number": ["(?i)orden de servicio\\s*No\\.?\\s*(\\d+)"],
+  "owner_name": ["(?i)Estimado\\(a\\)\\s*,\\s*([^\\r\\n]+)"],
+  "affected_user": ["(?i)Usuario\\s*:\\s*([^\\r\\n]+)"],
+  "phone": ["(?i)Tel[eé]fono\\s*:\\s*([^\\r\\n]+)"],
+  "location": ["(?i)Ubicaci[oó]n\\s*:\\s*([^\\r\\n]+)"],
+  "description": ["(?is)Descripci[oó]n de la solicitud\\s*:\\s*(.*?)\\s*(?:Para ir a la Solicitud|Por favor no responda|\\Z)"]
 }
