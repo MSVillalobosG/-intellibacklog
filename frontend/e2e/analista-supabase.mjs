@@ -9,6 +9,7 @@ const b = await chromium.launch(); const errs = []
 const jwt = (sub) => 'x.' + Buffer.from(JSON.stringify({ sub, role: 'authenticated', exp: 4102444800 })).toString('base64url') + '.y'
 const UID = '11111111-1111-1111-1111-111111111111'
 const log = []; let closeFails = true
+const st = {}   // lo que la «base» recuerda tras un PATCH de gestión: prioridad, ESTADO CASO, indisponibilidad y primera respuesta
 const p = await b.newPage({ viewport: { width: 1500, height: 1000 } })
 p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errs.push(m.text())); p.on('pageerror', (e) => errs.push(String(e)))
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'content-range', 'content-type': 'application/json' }
@@ -29,17 +30,20 @@ await p.route('http://localhost:54321/**', async (route) => {
   if (path === '/rest/v1/applications') return json([{ name: 'APP ALFA' }])
   if (path === '/rest/v1/cases' && method === 'GET') {
     const row = { id: 'c1', request_id: 'REQ-100', provider_service_number: null, subject: 'Caso de prueba', application: 'APP ALFA', application_id: 'app1', status: 'En gestión', affected_user: 'Usuario X', owner_id: UID, owner: { full_name: 'Ana Analista' }, order_number: '514911', migration_flags: ['pendiente_validacion_sn1'], origin: 'correo', due_at: '2026-10-01T10:00:00+00:00', related_request_ids: [],
-      case_management: { priority: 'Alta', current_management_status: 'Diagnostico SN2', case_status: 'Abierta', last_managed_at: '2026-10-22T09:15:00+00:00', escalated_to_n3: false } }
+      case_management: { priority: 'Alta', current_management_status: 'Diagnostico SN2', case_status: 'Abierta', last_managed_at: '2026-10-22T09:15:00+00:00', escalated_to_n3: false, first_response_by_n2_at: null, ...st } }
     return json(single ? row : [row])
   }
   if (path === '/rest/v1/cases') return json([{ id: 'c1' }])
   if (path === '/rest/v1/case_management' && method === 'PATCH') {
     if (body?.current_management_status === 'Cerrada' && closeFails) { closeFails = false; return json({ code: 'P0001', message: 'No se puede cerrar el caso. Falta: causa raíz.', details: null, hint: null }, 400) }
+    for (const k of ['priority', 'case_status', 'caused_outage', 'outage_minutes']) if (body && k in body) st[k] = body[k]
+    if (body && Object.keys(body).length && !st.first_response_by_n2_at) st.first_response_by_n2_at = '2026-10-22T15:00:00+00:00'   // lo fija el trigger al primer cambio del analista asignado
     return json([{ case_id: 'c1' }])
   }
   if (path.startsWith('/rest/v1/rpc/')) return route.fulfill({ status: 204, headers: cors })
   if (path === '/rest/v1/management_statuses') return json([['Diagnostico SN2', 'en_gestion', false], ['Escalado Al Proveedor', 'escalado', false], ['Cerrada', 'cerrado', true]].map(([name, category, is_closing]) => ({ name, category, is_closing })))
   if (path === '/rest/v1/error_types') return json([{ name: 'Error de Aplicación' }, { name: 'Error de Usuario' }])
+  if (path === '/rest/v1/helpeople_statuses') return json([{ name: 'Abierta' }, { name: 'Suspendida' }, { name: 'Cerrada' }])
   if (path === '/rest/v1/root_cause_catalog') return json([{ id: 'rc1', code: 'AL1', group_name: 'Tecnológico', final_cause: 'Falla de aplicación - prueba' }])
   if (path === '/rest/v1/case_audit_log') return json([{ id: 1, case_id: 'c1', event_type: 'CASE_CREATED', description: 'Caso creado: REQ-100', actor_name: 'Líder', created_at: '2026-10-20T10:00:00+00:00', field: null }])
   // Rutas que usa la bandeja/ficha desde la Fase 9: columnas extra de case_full, catálogo de proveedores, parámetro de días sin gestión.
@@ -55,6 +59,7 @@ await p.getByLabel('Correo electrónico').fill('ana@example.test'); await p.getB
 await p.waitForSelector('table')
 await p.goto(`${MOCK}/cases/c1`); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
 ok('muestra plazo vencido (vence 2026-10-01 y hoy es posterior)', await p.getByText('Vencido').first().isVisible())
+ok('antes de cualquier cambio la primera respuesta explica cuándo se registra', await p.getByText('Se registra con el primer cambio del analista asignado').isVisible())
 ok('muestra estado de Helpeople de solo lectura', await p.getByText('Abierta').first().isVisible())
 ok('caso llegado por correo: muestra la orden de servicio y que IDSOLICITUD está pendiente de confirmar en Base SN1',
   await p.getByText('514911').first().isVisible() && await p.getByText(/IDSOLICITUD pendiente de confirmar en Base SN1/).isVisible() && await p.getByText(/Capturado del buzón de Outlook/).isVisible())
@@ -88,6 +93,30 @@ const before = log.length
 await p.getByRole('button', { name: 'Media' }).click(); await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getByText(/Cambios guardados|No hay cambios/).waitFor()
 const saved = log.slice(before).filter((l) => l.path === '/rest/v1/case_management')
 ok('guardar la gestión envía solo la prioridad cambiada', saved.length === 1 && JSON.stringify(saved[0].body) === '{"priority":"Media"}', JSON.stringify(saved))
+// Primera respuesta fijada por la base, ESTADO CASO independiente de SN1 y minutos de indisponibilidad conservados.
+const igual = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort())
+const gestion = (desde) => log.slice(desde).filter((l) => l.path === '/rest/v1/case_management')
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+ok('la primera respuesta, fijada por la base, se muestra con su fecha (hora de Bogotá)', await p.getByText(/22\/10\/2026 10:00/).first().isVisible())
+let desde = log.length
+await p.getByRole('combobox', { name: 'Estado del caso (ESTADO CASO)' }).click(); await p.getByRole('option', { name: 'Suspendida' }).click()
+await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getByText(/Cambios guardados|No hay cambios/).waitFor()
+ok('editar ESTADO CASO envía solo case_status', gestion(desde).length === 1 && igual(gestion(desde)[0].body, { case_status: 'Suspendida' }), JSON.stringify(log.slice(desde)))
+ok('esa edición no escribe en Base SN1 (helpeople_requests) ni en cases', !log.slice(desde).some((l) => l.path === '/rest/v1/helpeople_requests' || l.path === '/rest/v1/cases'))
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+ok('ESTADO CASO conserva el valor guardado y el ESTADO original de SN1 sigue aparte y de solo lectura', await p.getByRole('combobox', { name: 'Estado del caso (ESTADO CASO)' }).innerText() === 'Suspendida'
+  && await p.getByText('ESTADO original de Helpeople').first().isVisible())
+desde = log.length
+await p.getByRole('group', { name: '¿Causó indisponibilidad?' }).getByRole('button', { name: 'Sí' }).click(); await p.getByLabel(/Minutos de indisponibilidad/).fill('45')
+await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getByText(/Cambios guardados|No hay cambios/).waitFor()
+ok('con «Sí» se guardan la respuesta y los minutos', gestion(desde).length === 1 && igual(gestion(desde)[0].body, { caused_outage: true, outage_minutes: 45 }), JSON.stringify(log.slice(desde)))
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+desde = log.length
+await p.getByRole('group', { name: '¿Causó indisponibilidad?' }).getByRole('button', { name: 'No' }).click()
+await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getByText(/Cambios guardados|No hay cambios/).waitFor()
+ok('al cambiar a «No» solo viaja caused_outage: los minutos ni se envían ni se borran', gestion(desde).length === 1 && igual(gestion(desde)[0].body, { caused_outage: false }), JSON.stringify(log.slice(desde)))
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+ok('los minutos registrados siguen visibles tras el cambio a «No»', await p.getByLabel(/Minutos de indisponibilidad/).inputValue() === '45')
 // El rechazo simulado del cierre se registra a propósito con console.error (diagnóstico); no cuenta como error inesperado.
 const unexpected = errs.filter((e) => !/No se pudo cerrar el caso/.test(e))
 ok('sin errores de consola inesperados', unexpected.length === 0, JSON.stringify(unexpected.slice(0, 3)))

@@ -32,6 +32,7 @@ await p.route('http://localhost:54321/**', async (route) => {
   }
   if (path === '/rest/v1/management_statuses') return json([{ name: 'Diagnostico SN2', category: 'en_gestion', is_closing: false }])
   if (path === '/rest/v1/error_types') return json([])
+  if (path === '/rest/v1/helpeople_statuses') return json([{ name: 'Abierta' }, { name: 'Suspendida' }, { name: 'Cerrada' }])
   if (path === '/rest/v1/applications') return json([{ name: 'APP ALFA' }, { name: 'APP BETA' }])
   if (path === '/rest/v1/case_audit_log') {
     calls.push({ method, search: decodeURIComponent(url.search), audit: true })

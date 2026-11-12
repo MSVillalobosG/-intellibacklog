@@ -15,6 +15,7 @@ const statuses: StatusOption[] = [
 export const demoCatalogs: CaseCatalogs = {
   managementStatuses: statuses,
   errorTypes: ['Error de Aplicación', 'Error de Infraestructura', 'Error de Usuario', 'Solicitud Información', 'Cambio de Datos', 'Requerimiento'],
+  caseStatuses: ['Abierta', 'Aceptada', 'Pendiente por Aceptación', 'Suspendida', 'Cerrada', 'Anulada'],
 }
 
 export const demoRootCauses: RootCauseOption[] = [

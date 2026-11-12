@@ -41,13 +41,16 @@ export type CaseOperations = {
   owner?: string
   /** Authenticated user id of the owner (Supabase only). */
   ownerId?: string
+  /** Excel owner text kept as the historical source of a migrated case (never replaces the assigned analyst). */
+  legacyOwner?: string
+  /** Analyst name exactly as written in the greeting of the assignment mail (kept even when no analyst matched). */
+  emailOwnerName?: string
   /** Excel NOMBRE PROVEEDOR. */
   providerName?: string
   /** Excel ESTADO ACTUAL GESTIÓN. */
   currentManagementStatus?: string
-  /** Raw values from Excel ESTADO CASO and ESTADO, respectively. */
+  /** Excel ESTADO CASO (case_management.case_status). ESTADO (Base SN1) is a different datum: see SupportCase.sn1.orderStatus. */
   caseStatus?: string
-  sourceStatus?: string
   /** Excel OBSERVACIONES and TIPO ERROR. */
   observations?: string
   errorType?: string
@@ -152,6 +155,20 @@ export type CaseHistoryEvent = {
   note?: string
 }
 
+/**
+ * Read-only data of the case's row in Base SN1 (Helpeople). The platform never edits it, and it is not mixed with the N2 data:
+ * orderStatus is ESTADO (≠ ESTADO CASO), startedAt is FECHA INICIO ORS (≠ the real reception by N2) and closedAt is the closing of the
+ * service order (≠ the closing by N2). filedBy is USUARIO RADICA, the source of the case owner; the assigned analyst is operations.owner.
+ */
+export type Sn1Info = {
+  orderStatus?: string
+  startedAt?: CaseDateValue
+  closedAt?: CaseDateValue
+  slaCompliance?: string
+  filedBy?: string
+  responsibleName?: string
+}
+
 export type SupportCase = {
   /** Stable internal identifier used in application routes. */
   id: CaseId
@@ -175,4 +192,6 @@ export type SupportCase = {
   origin?: CaseOrigin
   /** Demo: kept in this browser's localStorage; not a centralized, multi-user audit log. */
   history?: CaseHistoryEvent[]
+  /** Base SN1 data of this case (read-only); undefined when the case has no row there or the user cannot see it. */
+  sn1?: Sn1Info
 }

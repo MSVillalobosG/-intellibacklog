@@ -38,6 +38,7 @@ await p.route('http://localhost:54321/**', async (route) => {
   if (path === '/rest/v1/cases') { const r = { id: 'c1', request_id: 'REQ-1', subject: 'Caso cerrado', application: 'GESTOR', application_id: 'a1', status: 'Cerrado', owner_id: 'u1', owner: { full_name: 'Analista Uno' }, origin: 'manual', related_request_ids: [], case_management: { current_management_status: 'Cerrada', closed_at: '2026-10-22T09:15:00+00:00' } }; return json(single ? r : [r]) }
   if (path === '/rest/v1/management_statuses') return json([{ name: 'Diagnostico SN2', category: 'en_gestion', is_closing: false }, { name: 'Cerrada', category: 'cerrado', is_closing: true }])
   if (path === '/rest/v1/error_types') return json([])
+  if (path === '/rest/v1/helpeople_statuses') return json([{ name: 'Abierta' }, { name: 'Suspendida' }, { name: 'Cerrada' }])
   if (path === '/rest/v1/root_cause_catalog') return json([])
   if (path === '/rest/v1/case_audit_log') return json([])
   if (path.startsWith('/rest/v1/rpc/')) { calls.push({ path, body }); return route.fulfill({ status: 204, headers: cors }) }

@@ -15,10 +15,10 @@ const SPECS: Record<string, Spec> = {
   helpeople_unregistered_mode: { label: 'Solicitudes de N2 que no existen en la plataforma', help: 'Qué hacer al importar el reporte de Helpeople.', kind: 'select',
     options: [{ value: 'sin_registrar', label: 'Dejarlas «sin registrar»' }, { value: 'crear', label: 'Crear el caso' }] },
   solution_time_mode: { label: 'Cálculo del tiempo de solución', help: 'Minutos calendario. El horario hábil queda pendiente de confirmar con el líder.', kind: 'fixed' },
-  first_response_rule: { label: 'Primera respuesta SN2', help: 'Primer evento hecho por un usuario. Falta confirmar con el líder si debe ser solo el primer cambio de estado o la primera novedad.', kind: 'fixed' },
+  first_response_rule: { label: 'Primera respuesta SN2', help: 'El primer cambio real del analista N2 asignado al caso. No cuentan el líder, otros usuarios, las reasignaciones ni las importaciones. Regla aprobada; la valida la base de datos.', kind: 'fixed' },
   priority_source: { label: 'Quién define la prioridad', help: 'El analista. Tomarla de Helpeople queda pendiente de confirmar.', kind: 'fixed' },
 }
-const fixedText: Record<string, string> = { calendario: 'Minutos calendario', primer_evento: 'Primer evento', analista: 'El analista' }
+const fixedText: Record<string, string> = { calendario: 'Minutos calendario', primer_evento: 'Primer cambio del analista asignado', analista: 'El analista' }
 
 function ParameterRowEditor({ row, spec, onSaved }: { row: ParameterRow; spec: Spec; onSaved: () => void }) {
   const [value, setValue] = useState(row.value)

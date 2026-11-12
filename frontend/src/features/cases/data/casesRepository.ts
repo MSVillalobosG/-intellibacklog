@@ -135,7 +135,7 @@ const demoCasesRepository: CasesRepository = {
         if (missing.length > 0) throw new Error(`No se puede cerrar el caso. Falta: ${missing.join(', ')}.`)
         return updateDemoCaseOperations(caseId, {
           operations: { currentManagementStatus: 'Cerrada', errorType: f.errorType, customerAffected: f.customerAffected },
-          results: { causedOutage: f.causedOutage, outageMinutes: f.causedOutage ? f.outageMinutes : undefined, correctionApplied: f.correctionApplied, resolvedOnFirstDelivery: f.resolvedOnFirstDelivery },
+          results: { causedOutage: f.causedOutage, ...(f.outageMinutes !== undefined ? { outageMinutes: f.outageMinutes } : {}), correctionApplied: f.correctionApplied, resolvedOnFirstDelivery: f.resolvedOnFirstDelivery },
           rootCause: { id: f.rootCause.id, group: f.rootCause.group, description: f.rootCause.label },
         }, actor)
       }

@@ -43,6 +43,7 @@ await p.route('http://localhost:54321/**', async (route) => {
   if (path === '/rest/v1/case_audit_log') { calls.push({ t: 'audit' }); return json([{ created_at: '2026-01-15T14:05:00+00:00', event_type: 'NOVELTY', field_label: 'Novedad de gestión', old_value: null, new_value: 'algo', description: 'Novedad registrada', actor_name: 'Ana', cases: { request_id: 'REQ-1' } }]) }
   if (path.endsWith('/rpc/dashboard_metrics')) { calls.push({ t: 'metrics' }); return json({ open: 3, due_soon: 1, overdue: 0, closed: 5, closed_this_month: 2, sla_pct: 80, first_delivery_pct: 70, technological_pct: 40, non_technological_pct: 60, without_root_cause_pct: 0, customer_affected: 1, outage_minutes: 10, load_by_analyst: [{ name: 'Ana', count: 3 }], by_application: [{ name: 'GESTOR', count: 3 }], top_root_causes: [], monthly_trend: [] }) }
   if (path === '/rest/v1/management_statuses' || path === '/rest/v1/error_types' || path === '/rest/v1/applications') return json([])
+  if (path === '/rest/v1/helpeople_statuses') return json([{ name: 'Abierta' }, { name: 'Suspendida' }, { name: 'Cerrada' }])
   // Rutas que pide la bandeja desde la Fase 9 (catálogo de proveedores y parámetro de días sin gestión).
   if (path === '/rest/v1/providers') return json([{ name: 'PROVEEDOR ALFA' }])
   if (path === '/rest/v1/app_parameters') return json(single ? { value: '5' } : [{ value: '5' }])

@@ -104,7 +104,7 @@ const lm1 = (await sudo(`select last_managed_at from public.case_management wher
 await as('A', `update public.case_management set priority='Alta', current_management_status='Diagnostico SN2' where case_id=$1`, [caseId])
 check('guardar sin cambios no genera eventos ni mueve last_managed_at',
   (await audit()).length === before && String((await sudo(`select last_managed_at from public.case_management where case_id=$1`, [caseId])).rows[0].last_managed_at) === String(lm1))
-for (const col of ['last_managed_at=now()', 'solution_minutes=5', "provider_name='X'", 'escalated_to_n3=true', "observations='x'", "case_status='Cerrada'",
+for (const col of ['last_managed_at=now()', 'solution_minutes=5', "provider_name='X'", 'escalated_to_n3=true', "observations='x'",
   'first_response_by_n2_at=now()', "root_cause='x'", "root_cause_group='Tecnológico'", 'closed_at=now()', 'received_by_n2_at=now()', 'last_provider_response_at=now()']) {
   check(`A no puede escribir el campo calculado ${col.split('=')[0]}`, Boolean((await as('A', `update public.case_management set ${col} where case_id=$1`, [caseId])).error))
 }
@@ -295,7 +295,8 @@ const rows = [
   { order_status: 'Abierta' },
 ]
 let res = rowsOf(await rpc('L', 'import_helpeople_batch', [imp, JSON.stringify(rows)]))[0].r
-check('el reporte actualiza el estado, el vencimiento y el SLA de un caso existente', res.updated === 1 && (await sudo(`select m.case_status, c.sla_met, c.due_at is not null as due from public.cases c join public.case_management m on m.case_id = c.id where c.request_id='H-EXISTE'`)).rows[0].case_status === 'Cerrada'
+check('el reporte actualiza el vencimiento y el SLA de un caso existente y NO sobrescribe ESTADO CASO (lo gestiona N2); el estado de SN1 queda en helpeople_requests', res.updated === 1 && (await sudo(`select m.case_status, c.sla_met, c.due_at is not null as due from public.cases c join public.case_management m on m.case_id = c.id where c.request_id='H-EXISTE'`)).rows[0].case_status === null
+  && (await sudo(`select order_status from public.helpeople_requests where request_id='H-EXISTE'`)).rows[0].order_status === 'cerrada'
   && (await sudo(`select sla_met from public.cases where request_id='H-EXISTE'`)).rows[0].sla_met === true)
 check('una solicitud de N2 que no existe queda «sin registrar» (parámetro por defecto) y la de otra área se omite', res.unregistered === 1 && res.skipped_not_n2 === 1
   && (await sudo(`select count(*)::int n from public.cases where request_id in ('H-N2','H-OTRO')`)).rows[0].n === 0)

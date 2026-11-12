@@ -36,6 +36,8 @@ function CaseRequestSection({ supportCase, closed }: { supportCase: SupportCase;
   const origin = supportCase.origin?.source
   const requestSource: FieldSource = origin === 'outlook' ? 'outlook' : 'helpeople'
   const due = supportCase.dates?.dueDate
+  const sn1 = supportCase.sn1
+  const ops = supportCase.operations
   const semaphore = dueSemaphore(due, new Date(), closed)
   const NA = 'No disponible'
   const flags = supportCase.origin?.flags ?? []
@@ -49,12 +51,19 @@ function CaseRequestSection({ supportCase, closed }: { supportCase: SupportCase;
         <Item source="outlook" label="ID de solicitud (IDSOLICITUD)">{supportCase.identifiers?.requestId ?? NA}</Item>
         <Item source="outlook" label="Asunto del caso">{supportCase.subject ?? NA}</Item>
         <Item source="helpeople" label="Aplicación">{supportCase.application ?? NA}</Item>
-        <Item source="helpeople" label="Dueño del caso">{supportCase.operations?.owner ?? 'Sin asignar'}</Item>
+        <Item source="helpeople" label="Dueño del caso (analista N2 asignado)">{ops?.owner ?? 'Sin asignar'}</Item>
         <Item source={requestSource} label="Usuario afectado">{supportCase.originalRequest?.affectedUser ?? NA}</Item>
-        <Item source="helpeople" label="ESTADO original de Helpeople">{supportCase.operations?.sourceStatus ?? NA}</Item>
+        <Item source="helpeople" label="ESTADO original de Helpeople">{sn1?.orderStatus ?? NA}</Item>
         <Item source="helpeople" label="Fecha de recepción N2">{supportCase.dates?.receivedByN2At ? formatDateTime(supportCase.dates.receivedByN2At) : NA}</Item>
         <Item source={requestSource} label="Orden de servicio (# ORDEN SERVICIO)">{supportCase.identifiers?.orderNumber ?? NA}</Item>
         <Item source="helpeople" label="Plazo (vencimiento)">{due ? `${DUE_LABELS[semaphore]} · ${formatDateTime(due)}` : DUE_LABELS.sin_fecha}</Item>
+        <Item source="helpeople" label="Inicio de ORS en SN1 (no es la recepción de N2)">{sn1?.startedAt ? formatDateTime(sn1.startedAt) : NA}</Item>
+        <Item source="helpeople" label="Cierre de la orden en SN1 (no es el cierre de N2)">{sn1?.closedAt ? formatDateTime(sn1.closedAt) : NA}</Item>
+        <Item source="helpeople" label="Cumplimiento SLA (Helpeople)">{sn1?.slaCompliance ?? NA}</Item>
+        <Item source="helpeople" label="Radicado por (USUARIO RADICA, SN1)">{sn1?.filedBy ?? NA}</Item>
+        <Item source="helpeople" label="Responsable de la OT (SN1)">{sn1?.responsibleName ?? NA}</Item>
+        {ops?.emailOwnerName && <Item source="outlook" label="Analista indicado en el correo">{ops.emailOwnerName}</Item>}
+        {ops?.legacyOwner && <Item source="helpeople" label="Dueño en el Excel histórico">{ops.legacyOwner}</Item>}
         <Item source={requestSource} label="Descripción original" wide>
           {supportCase.originalRequest?.description
             ? <span className="block max-h-40 overflow-y-auto whitespace-pre-wrap font-normal">{supportCase.originalRequest.description}</span>

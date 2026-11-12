@@ -14,7 +14,7 @@ import SearchIcon from '@mui/icons-material/Search'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
-import { Alert, Autocomplete, Box, Button, CircularProgress, TextField, Typography, type TextFieldProps } from '@mui/material'
+import { Alert, Autocomplete, Box, Button, CircularProgress, MenuItem, TextField, Typography, type TextFieldProps } from '@mui/material'
 import CollapsibleSection from './CollapsibleSection'
 import RecentActivityCard from './RecentActivityCard'
 import { SourceTag, type FieldSource } from './FieldSource'
@@ -42,6 +42,7 @@ type CaseManagementFormProps = {
 type TriState = 'unknown' | 'yes' | 'no'
 type FormValues = {
   currentManagementStatus: string
+  caseStatus: string
   errorType: string
   priority: string
   providerTicket: string
@@ -63,6 +64,7 @@ function getInitialValues(supportCase: SupportCase): FormValues {
   const { operations, results, rootCause, identifiers } = supportCase
   return {
     currentManagementStatus: operations?.currentManagementStatus ?? '',
+    caseStatus: operations?.caseStatus ?? '',
     errorType: operations?.errorType ?? '',
     priority: operations?.priority ?? '',
     providerTicket: identifiers?.providerServiceNumber ?? '',
@@ -119,6 +121,8 @@ function CaseManagementForm({ supportCase, onSave, onCancel, onDirtyChange, onOp
   const selectedCause = rootCauses.find((option) => option.id === values.rootCauseId) ?? null
   const statusOptions = catalogs?.managementStatuses ?? []
   const errorTypeOptions = catalogs?.errorTypes ?? []
+  // The stored value is always listed, even if the catalog has not loaded yet or no longer offers it.
+  const caseStatusOptions = [...new Set([...(catalogs?.caseStatuses ?? []), ...(values.caseStatus ? [values.caseStatus] : [])])]
   const currentIsClosing = statusOptions.some((s) => s.name === values.currentManagementStatus && s.isClosing)
 
   function updateField(field: keyof FormValues, value: string) {
@@ -145,13 +149,15 @@ function CaseManagementForm({ supportCase, onSave, onCancel, onDirtyChange, onOp
       identifiers: { providerServiceNumber: optionalText(values.providerTicket) },
       operations: {
         currentManagementStatus: optionalText(values.currentManagementStatus),
+        caseStatus: optionalText(values.caseStatus),
         errorType: optionalText(values.errorType),
         customerAffected: toBoolean(values.customerAffected),
         priority: toPriority(values.priority),
       },
       results: {
         causedOutage: toBoolean(values.causedOutage),
-        outageMinutes: values.causedOutage === 'yes' && minutes ? Number(minutes) : undefined,
+        // With «No» (or no answer) the minutes are not sent: the value already recorded is kept, never cleared.
+        ...(values.causedOutage === 'yes' && minutes ? { outageMinutes: Number(minutes) } : {}),
         correctionApplied: toBoolean(values.correctionApplied),
         resolvedOnFirstDelivery: toBoolean(values.resolvedOnFirstDelivery),
       },
@@ -186,7 +192,6 @@ function CaseManagementForm({ supportCase, onSave, onCancel, onDirtyChange, onOp
 
   const formId = `case-form-${supportCase.id}`
   const hasErrors = Object.values(errors).some(Boolean)
-  const helpeopleStatus = supportCase.operations?.caseStatus
   const n3 = supportCase.operations?.escalatedToN3 === true
 
   return (
@@ -222,7 +227,12 @@ function CaseManagementForm({ supportCase, onSave, onCancel, onDirtyChange, onOp
             <Box className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <LabeledInput source="analista" label="Ticket del proveedor (Helpdesk proveedor)" placeholder="Obligatorio para escalar al proveedor" value={values.providerTicket} onChange={(e) => updateField('providerTicket', e.target.value)} />
               <ReadOnly source="catalogo" label="Proveedor (según la aplicación)">{supportCase.operations?.providerName ?? 'Sin escalar al proveedor'}</ReadOnly>
-              <ReadOnly source="helpeople" label="Estado del caso (ESTADO CASO, de Helpeople)">{helpeopleStatus ?? 'Sin importar todavía'}</ReadOnly>
+              <LabeledInput select source="analista" label="Estado del caso (ESTADO CASO)" value={values.caseStatus} onChange={(e) => updateField('caseStatus', e.target.value)}
+                slotProps={{ select: { SelectDisplayProps: { 'aria-label': 'Estado del caso (ESTADO CASO)' } } }}
+                helperText="Lo gestiona N2. El ESTADO de Helpeople (SN1) se consulta en la sección A y no se edita.">
+                <MenuItem value=""><em>Sin definir</em></MenuItem>
+                {caseStatusOptions.map((option) => <MenuItem key={option} value={option}>{option}</MenuItem>)}
+              </LabeledInput>
               <ReadOnly source="calculado" label="Fecha de última gestión (automática)">{formatDateTime(supportCase.dates?.lastManagedAt)}</ReadOnly>
               <ReadOnly source="calculado" label="Fecha de última respuesta del proveedor">{formatDateTime(supportCase.dates?.lastProviderResponseAt)}</ReadOnly>
             </Box>
@@ -258,7 +268,7 @@ function CaseManagementForm({ supportCase, onSave, onCancel, onDirtyChange, onOp
           <Box className="space-y-4">
             <Box className="@container">
               <Box className="grid grid-cols-1 gap-3 @[34rem]:grid-cols-2 @[60rem]:grid-cols-4">
-                <ReadOnly source="calculado" label="Primera respuesta por SN2">{formatDateTime(supportCase.dates?.firstResponseByN2At)}</ReadOnly>
+                <ReadOnly source="calculado" label="Primera respuesta por SN2">{supportCase.dates?.firstResponseByN2At ? formatDateTime(supportCase.dates.firstResponseByN2At) : 'Se registra con el primer cambio del analista asignado'}</ReadOnly>
                 <ReadOnly source="calculado" label="Fecha de cierre">{formatDateTime(supportCase.dates?.closedAt)}</ReadOnly>
                 <ReadOnly source="calculado" label="Tiempo de solución">{supportCase.results?.solutionMinutes === undefined ? 'Pendiente de información' : minutesLabel(supportCase.results.solutionMinutes)}</ReadOnly>
               </Box>

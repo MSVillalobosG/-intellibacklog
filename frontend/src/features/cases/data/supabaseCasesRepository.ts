@@ -7,7 +7,7 @@ import {
   type CaseQuery, type CaseScope, type CaseSummary, type CasesRepository, type IndicatorCase, type RootCauseOption, type StatusOption, type UpdateResult,
 } from './repositoryTypes'
 import type {
-  CaseDateValue, CaseHistoryEvent, CaseManagementUpdate, ISODateTime, SupportCase,
+  CaseDateValue, CaseHistoryEvent, CaseManagementUpdate, ISODateTime, Sn1Info, SupportCase,
 } from '../types/SupportCase'
 
 // PostgREST rows are untyped here (no generated database types yet); every field is mapped explicitly below.
@@ -42,7 +42,16 @@ function dateOf(value: unknown, dateOnly: boolean): CaseDateValue | undefined {
   return date(value)
 }
 
-function mapCase(row: Row, history?: CaseHistoryEvent[], helpeopleOrderStatus?: string): SupportCase {
+/** Row of helpeople_requests (Base SN1) -> read-only data of the case. Each value keeps its own meaning: nothing is merged with N2 data. */
+function mapSn1(row: Row | null | undefined): Sn1Info | undefined {
+  if (!row) return undefined
+  return {
+    orderStatus: opt(row.order_status), startedAt: date(row.started_at), closedAt: date(row.closed_at),
+    slaCompliance: opt(row.sla_compliance), filedBy: opt(row.filed_by), responsibleName: opt(row.responsible_name),
+  }
+}
+
+function mapCase(row: Row, history?: CaseHistoryEvent[], sn1?: Sn1Info): SupportCase {
   const dateOnly = Array.isArray(row.migration_flags) && row.migration_flags.includes('fechas_sin_hora')
   const m: Row = (Array.isArray(row.case_management) ? row.case_management[0] : row.case_management) ?? {}
   return {
@@ -58,10 +67,11 @@ function mapCase(row: Row, history?: CaseHistoryEvent[], helpeopleOrderStatus?: 
       relatedRequestIds: row.related_request_ids?.length ? row.related_request_ids : undefined,
     },
     operations: {
-      owner: opt(row.owner?.full_name), ownerId: opt(row.owner_id), providerName: opt(m.provider_name),
+      owner: opt(row.owner?.full_name), ownerId: opt(row.owner_id), legacyOwner: opt(row.legacy_owner), emailOwnerName: opt(row.email_owner_name),
+      providerName: opt(m.provider_name),
       currentManagementStatus: opt(m.current_management_status), caseStatus: opt(m.case_status),
       observations: opt(m.observations), errorType: opt(m.error_type), customerAffected: opt(m.customer_affected),
-      escalatedToN3: opt(m.escalated_to_n3), priority: opt(m.priority), sourceStatus: helpeopleOrderStatus,
+      escalatedToN3: opt(m.escalated_to_n3), priority: opt(m.priority),
     },
     dates: {
       dueDate: date(row.due_at ?? row.due_date), lastManagedAt: dateOf(m.last_managed_at, dateOnly), lastProviderResponseAt: dateOf(m.last_provider_response_at, dateOnly),
@@ -76,6 +86,7 @@ function mapCase(row: Row, history?: CaseHistoryEvent[], helpeopleOrderStatus?: 
     rootCause: { id: opt(m.root_cause_id), group: opt(m.root_cause_group), description: opt(m.root_cause) },
     origin: { source: ORIGIN_SOURCE[row.origin as string] ?? 'manual', sourceRecordId: row.id, flags: Array.isArray(row.migration_flags) ? row.migration_flags : undefined },
     history,
+    sn1,
   }
 }
 
@@ -189,7 +200,7 @@ type ChangeSet = { columns: Row; caseColumns: Row; note?: string; escalateToN3: 
  * Compares only the fields the form sent with the stored case. Editable fields become columns, the note and the
  * N3 escalation go through their own procedures, and fields the database calculates or imports are rejected if altered.
  */
-function planChanges(before: SupportCase, updates: CaseManagementUpdate): ChangeSet {
+export function planChanges(before: SupportCase, updates: CaseManagementUpdate): ChangeSet {
   const op = updates.operations
   const prev = before.operations ?? {}
   const res = updates.results
@@ -203,10 +214,13 @@ function planChanges(before: SupportCase, updates: CaseManagementUpdate): Change
     }
   }
   put(columns, op, 'currentManagementStatus', 'current_management_status', prev.currentManagementStatus)
+  // ESTADO CASO is managed by N2 (the database validates it against the catalog). ESTADO of Base SN1 is never written from here.
+  put(columns, op, 'caseStatus', 'case_status', prev.caseStatus)
   put(columns, op, 'errorType', 'error_type', prev.errorType)
   put(columns, op, 'customerAffected', 'customer_affected', prev.customerAffected)
   put(columns, op, 'priority', 'priority', prev.priority)
-  put(columns, res, 'outageMinutes', 'outage_minutes', prevRes.outageMinutes)
+  // Outage minutes are never cleared by omission: switching «¿Causó indisponibilidad?» to No keeps the recorded value.
+  if (res?.outageMinutes !== undefined) put(columns, res, 'outageMinutes', 'outage_minutes', prevRes.outageMinutes)
   put(columns, res, 'resolvedOnFirstDelivery', 'resolved_on_first_delivery', prevRes.resolvedOnFirstDelivery)
   put(columns, res, 'causedOutage', 'caused_outage', prevRes.causedOutage)
   put(columns, res, 'correctionApplied', 'correction_applied', prevRes.correctionApplied)
@@ -218,7 +232,6 @@ function planChanges(before: SupportCase, updates: CaseManagementUpdate): Change
     if (has(source, key) && !same((source as Row)[key], current)) locked.push(label)
   }
   lock(op, 'providerName', 'Nombre del proveedor', prev.providerName)
-  lock(op, 'caseStatus', 'Estado en Helpeople', prev.caseStatus)
   lock(res, 'solutionMinutes', 'Tiempo de solución', prevRes.solutionMinutes)
   lock(updates.dates, 'receivedByN2At', 'Fecha de recepción', before.dates?.receivedByN2At)
   lock(updates.dates, 'firstResponseByN2At', 'Fecha de primera respuesta', before.dates?.firstResponseByN2At)
@@ -253,11 +266,11 @@ export const supabaseCasesRepository: CasesRepository = {
     const { data: audit, error: auditError } = await client
       .from('case_audit_log').select('*').eq('case_id', caseId).order('created_at').order('id')
     if (auditError) fail('No se pudo cargar el historial del caso', auditError)
-    // ESTADO (original de Helpeople, Base SN1 «ESTADO ORDEN») is a different datum from ESTADO CASO. The view case_full applies
-    // COALESCE(order_status, case_status), so it is never used here. helpeople_requests is only readable by who can import (RLS):
-    // for the analyst the row is hidden and the value stays undefined ("No disponible") instead of being replaced by another status.
-    const { data: source } = await client.from('helpeople_requests').select('order_status').eq('request_id', (data as Row).request_id).maybeSingle()
-    return mapCase(data as Row, (audit as Row[]).map(mapEvent), opt(source?.order_status as string | null))
+    // Base SN1 data (read-only). ESTADO (order_status) is a different datum from ESTADO CASO (case_management.case_status): they are
+    // never merged. RLS only returns the SN1 row of a case the user can already see; with no row the values stay undefined.
+    const { data: source } = await client.from('helpeople_requests')
+      .select('order_status, started_at, closed_at, sla_compliance, filed_by, responsible_name').eq('request_id', (data as Row).request_id).maybeSingle()
+    return mapCase(data as Row, (audit as Row[]).map(mapEvent), mapSn1(source as Row | null))
   },
 
   async updateOperations(caseId, updates): Promise<UpdateResult | undefined> {
@@ -404,15 +417,18 @@ export const supabaseCasesRepository: CasesRepository = {
 
   async getCatalogs(): Promise<CaseCatalogs> {
     const client = requireSupabase()
-    const [statuses, types] = await Promise.all([
+    const [statuses, types, caseStatuses] = await Promise.all([
       client.from('management_statuses').select('name, category, is_closing').eq('is_active', true).order('sort_order'),
       client.from('error_types').select('name').eq('is_active', true).order('name'),
+      client.from('helpeople_statuses').select('name').order('sort_order'),
     ])
     if (statuses.error) fail('No se pudieron cargar los estados de gestión', statuses.error)
     if (types.error) fail('No se pudieron cargar los tipos de error', types.error)
+    if (caseStatuses.error) fail('No se pudieron cargar los estados del caso', caseStatuses.error)
     return {
       managementStatuses: (statuses.data as Row[]).map((r) => ({ name: r.name, category: r.category, isClosing: r.is_closing }) as StatusOption),
       errorTypes: (types.data as Row[]).map((r) => r.name as string),
+      caseStatuses: (caseStatuses.data as Row[]).map((r) => r.name as string),
     }
   },
 

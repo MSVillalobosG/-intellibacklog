@@ -73,7 +73,8 @@ export type StatusCategory = 'en_gestion' | 'pendiente_tercero' | 'escalado' | '
 export type StatusOption = { name: string; category: StatusCategory; isClosing: boolean }
 /** One entry of the root-cause catalog for a given application. */
 export type RootCauseOption = { id: string; code: string; group: string; label: string }
-export type CaseCatalogs = { managementStatuses: StatusOption[]; errorTypes: string[] }
+/** `caseStatuses` is the catalog of ESTADO CASO (helpeople_statuses); it is not the management status and not ESTADO of Base SN1. */
+export type CaseCatalogs = { managementStatuses: StatusOption[]; errorTypes: string[]; caseStatuses: string[] }
 
 /** Everything the closing assistant collects; the database validates it again. */
 export type ClosureFields = {
