@@ -217,6 +217,82 @@ Aprobada con las decisiones de arriba.
 
 **Pruebas finales**: `pnpm test:db` 168 + 44 + 18 · `pnpm test:perf` 14/14 · `pnpm --dir frontend test` 26/26 · `pnpm lint` y `pnpm build` sin errores · `pnpm --dir frontend e2e` 8/8 archivos.
 
+## Fase 9 — Módulo del analista N2 en el frontend (bandejas, ficha, historial, indicadores)
+
+**Qué se hizo** (solo frontend; no se tocó la base, el conector de Outlook ni las funciones Edge)
+- **Bandejas por vista**: la misma página y la misma tabla, con columnas propias según la bandeja (`columnsByView` en `AssignedCasesTable.tsx`). Pendientes: «Sin gestión» en días. Escalados: proveedor, ticket, escalado a N3, última respuesta y tiempo transcurrido. Cerrados: fecha de cierre, tiempo de solución, tipo de error, causa raíz, primera entrega, corrección e indisponibilidad. Las columnas extra se leen de `case_full` por los ids de la página (una consulta adicional, con la misma RLS).
+- **Filtros nuevos**: proveedor, y «Seguimiento» según la bandeja (sin gestión reciente —usa el parámetro `days_without_management`—, pendiente de N3, escalados a N3). El filtro de estado ofrece solo los de la categoría de la bandeja; el de plazo se oculta en cerrados. Los filtros también viajan a la exportación.
+- **KPIs sin ceros inventados**: si ningún caso abierto tiene fecha de vencimiento, «Próximos a vencer» y «Vencidos» muestran «—» con la explicación.
+- **Ficha**: secciones **A** (solicitud, solo lectura, con origen del registro), **B** (gestión y seguimiento), **C** (impacto y escalamiento), **D** (tiempos y solución) y **E** (causa raíz, con aviso de «clasificación pendiente» sin guardar valores libres). Confirmación al salir con cambios sin guardar (enrutador de datos de React Router + `beforeunload`).
+- **Historial**: tipo de evento visible (recepción, nota, cambio de estado, escalamiento al proveedor, respuesta, N3, causa raíz, cierre…), valor anterior → nuevo, observación y filtro por tipo. Lee `case_audit_log` (no hay un segundo sistema de auditoría).
+- **Indicadores de gestión N2** (`/my-indicators`, solo analista): activos, pendientes, escalados, cerrados, afectación al cliente, indisponibilidad, N3, tiempo promedio de solución y de primera respuesta, primera entrega, y casos por aplicación, tipo de error y grupo de causa raíz. Cálculo en `analystIndicators.ts` (con pruebas); lo que no se puede calcular muestra «No disponible».
+
+**Dependencias pendientes (requieren cambios fuera del frontend; no se improvisaron)**
+1. **Filtro por tipo de error en la bandeja**: la vista `case_list` no trae `error_type`. Hay que agregarlo a la vista (migración) para filtrar en el servidor.
+2. **Fecha de escalamiento al proveedor**: solo existe como evento del historial (`PROVIDER_ESCALATED`), no como columna. La bandeja de escalados muestra la fecha de N3 y la última respuesta; el tiempo desde el escalamiento al proveedor no se calcula.
+3. **«Primera gestión» como evento**: la base no registra un evento de primera gestión; la línea de tiempo no lo inventa (la fecha de primera respuesta SN2 sí se muestra en la sección D).
+4. **Vínculo con el correo original**: el repositorio no expone el `message_id` del correo (`processed_emails`); la sección A indica el origen del caso pero no enlaza al mensaje.
+5. **Tiempos en horario hábil**: el tiempo de solución sigue en minutos calendario (parámetro pendiente de la regla 17).
+6. **Indicadores del analista con muchos casos**: se leen en bloques de 1.000 filas; si un analista llega a decenas de miles, conviene una función RPC que agregue en la base.
+
+## Fase 10 — Ficha del caso simplificada (cada dato una vez, cada operación una vez)
+
+**Qué se revisó del Excel** (`exel/Backlog Soporte Aplicaciones (1).xlsx`, solo lectura): tabla `tblCasos` (26 columnas), fórmulas, validaciones, comentarios y la hoja `parametros`.
+- Fórmulas de CASOS (XLOOKUP sobre `tblSN1`, Base SN1): APLICACIÓN ← `APLICACIÓN`; DUEÑO DEL CASO ← `USUARIO RADICA`; ESTADO ← `ESTADO ORDEN`; FECHA RECEPCION SN2 ← `FECHA INICIO ORS`; FECHA CIERRE ← `FECHA CIERRE ORDEN SERVICIO`. NOMBRE PROVEEDOR ← `tblProveedor` por aplicación, solo si ESTADO ACTUAL GESTIÓN es «Escalado al Proveedor». FECHA PRIMERA RESPUESTA SN2 tiene **la misma fórmula que la recepción** (`FECHA INICIO ORS`): parece un error del libro; la plataforma conserva su regla (la fija la primera acción del analista).
+- Comentarios del libro: ESTADO ACTUAL GESTIÓN «estado en el día a día»; ESTADO CASO «se cambia manualmente»; ESTADO «estado en Helpeople».
+- **`tblRespuestaPrimera` (validación de RESULTO EN PRIMERA ENTREGA) es la lista 1–9 sin ninguna descripción** en el libro. Los 2.511 registros reales usan solo «Si» (1.433), «No» (518) o vacío: ningún número. No se inventó un significado: la ficha mantiene Sí/No (lo que contienen los datos y la columna booleana). Pendiente que el negocio defina qué son 1–9.
+
+**Qué cambió en la ficha**
+- Encabezado compacto (volver, ID · asunto, ícono de gestión N2): se quitó la tarjeta que repetía aplicación, usuario, prioridad, estado, plazo y responsable.
+- Fuera el «Resumen de gestión» lateral y la tarjeta de IntelliAssist (no hay servicio conectado). Queda «Trazabilidad reciente».
+- Fuera el botón «Cambiar estado»: el estado de gestión se cambia solo en el formulario; «Escalado Al Proveedor» solo con «Escalar al proveedor» (exige ticket) y «Cerrada» solo con «Cerrar caso».
+- «Escalar al proveedor»: ticket precargado para validarlo, información opcional de la gestión (va al historial), fecha automática; no se puede repetir. «Respuesta del proveedor»: exige el contenido, que va al historial; la fecha la registra la acción.
+- «Cerrar caso» solo pide lo que falta; lo ya registrado se muestra como «ya registrado».
+- Sección A con el origen real de cada dato. **Corrección:** el «ESTADO original» ya no se lee de `case_full` (que hace `COALESCE(order_status, case_status)`); se lee de `helpeople_requests`, y si el usuario no puede verlo muestra «No disponible».
+
+### Matriz de los 26 campos de CASOS
+
+| # | Columna del Excel | Campo TypeScript | Supabase | Origen | ¿Edita el analista? | Dónde aparece | Regla de actualización |
+|---|---|---|---|---|---|---|---|
+| 1 | IDSOLICITUD | `identifiers.requestId` | `cases.request_id` | Outlook (correo de asignación) | No | Encabezado y A | Se fija al crear; único |
+| 2 | HELPDESK PROVEEDOR | `identifiers.providerServiceNumber` | `cases.provider_service_number` | Analista | Sí | B (se valida en «Escalar al proveedor») | Auditado; obligatorio para escalar |
+| 3 | APLICACIÓN | `application` | `cases.application` / `application_id` | Base SN1 | No | A | Importación / líder |
+| 4 | DUEÑO DEL CASO | `operations.owner` | `cases.owner_id` → `profiles` | Base SN1 / asignación | No | A | Asignación o reasignación del líder |
+| 5 | ASUNTO DEL CASO | `subject` | `cases.subject` | Outlook | No | Encabezado y A | Se fija al crear |
+| 6 | FECHA DE ULTIMA GESTIÓN | `dates.lastManagedAt` | `case_management.last_managed_at` | Sistema | No | B | Trigger en cada cambio real |
+| 7 | FECHA ULTIMA RESPUESTA DEL PROVEEDOR | `dates.lastProviderResponseAt` | `case_management.last_provider_response_at` | Acción «Respuesta del proveedor» | No | B | RPC `register_provider_response` |
+| 8 | NOMBRE PROVEEDOR | `operations.providerName` | `case_management.provider_name` | Catálogo aplicación → proveedor | No | B | Lo fija la base al escalar |
+| 9 | ESTADO ACTUAL GESTIÓN | `operations.currentManagementStatus` | `case_management.current_management_status` | Analista (catálogo) | Sí (formulario) | B | Proveedor y cierre solo por sus acciones |
+| 10 | OBSERVACIONES | `operations.observations` + historial `NOVELTY` | `case_management.observations` + `case_audit_log` | Analista | Solo con «Agregar novedad» | B (última) e Historial (todas) | Acumulativas; nunca se sobrescriben |
+| 11 | TIPO ERROR | `operations.errorType` | `case_management.error_type` | Analista (catálogo) | Sí | B (cierre si falta) | Auditado |
+| 12 | ESTADO CASO | `operations.caseStatus` | `case_management.case_status` | Helpeople (decisión de Fase 1; en el Excel era manual) | No | B | Importación |
+| 13 | ESTADO | `operations.sourceStatus` | `helpeople_requests.order_status` | Base SN1 `ESTADO ORDEN` | No | A | Importación; para el analista «No disponible» (RLS) |
+| 14 | Afecto al cliente(S/N) | `operations.customerAffected` | `case_management.customer_affected` | Analista | Sí | C (cierre si falta) | Auditado |
+| 15 | ¿Se escalo a N3?(S/N) | `operations.escalatedToN3` | `case_management.escalated_to_n3` | Acción «Escalar a N3» | No | C | RPC `escalate_to_n3`; irreversible |
+| 16 | Fecha en que se escalo a SN3 | `dates.escalatedToN3At` | `case_management.escalated_to_n3_at` | Acción «Escalar a N3» | No | C | La fija la RPC |
+| 17 | TIEMPO SOLUCION (MINUTOS) | `results.solutionMinutes` | `case_management.solution_minutes` | Sistema | No | D | Trigger al cerrar: cierre − recepción, minutos calendario |
+| 18 | FECHA RECEPCION SN2 | `dates.receivedByN2At` | `case_management.received_by_n2_at` | Base SN1 / correo | No | A | Se fija al crear el caso |
+| 19 | FECHA PRIMERA RESPUESTA SN2 | `dates.firstResponseByN2At` | `case_management.first_response_by_n2_at` | Sistema | No | D | Primera acción del analista |
+| 20 | FECHA CIERRE | `dates.closedAt` | `case_management.closed_at` | Sistema | No | D | Al cerrar; se conserva en el historial al reabrir |
+| 21 | RESULTO EN PRIMERA ENTREGA | `results.resolvedOnFirstDelivery` | `case_management.resolved_on_first_delivery` (booleano) | Analista | Sí (Sí/No) | D (cierre si falta) | Ver nota sobre `tblRespuestaPrimera` |
+| 22 | CAUSÓ INDISPONIBILIDAD (S/N) | `results.causedOutage` | `case_management.caused_outage` | Analista | Sí | C (cierre si falta) | Auditado |
+| 23 | TIEMPO INDISPONIBILIDAD (MINUTOS) | `results.outageMinutes` | `case_management.outage_minutes` | Analista | Sí, si causó indisponibilidad | C | ≥ 0 (cliente y base) |
+| 24 | CORRECCION (S/N) | `results.correctionApplied` | `case_management.correction_applied` | Analista | Sí | D (cierre si falta) | Auditado |
+| 25 | CAUSA RAIZ GRUPO | `rootCause.group` | `case_management.root_cause_group` | Catálogo (derivado de la causa) | No | E | Lo fija la base al elegir la causa |
+| 26 | CAUSA RAIZ | `rootCause.id` / `description` | `case_management.root_cause_id` / `root_cause` | Analista (catálogo por aplicación) | Sí | E (cierre si falta) | Las históricas sin catálogo se conservan como pendientes de normalización |
+
+**Bloqueos que requieren backend (no se simularon)**
+1. **ESTADO original para el analista:** `helpeople_requests` solo lo lee quien puede importar, y `case_full` mezcla ESTADO con ESTADO CASO. Hace falta exponer `order_status` sin `COALESCE`, por ejemplo con una columna propia en la vista.
+2. **RESULTO EN PRIMERA ENTREGA 1–9:** falta que el negocio defina el significado; luego hay que migrar la columna booleana.
+3. **Fechas editables de escalamiento y respuesta del proveedor:** hoy las fija la acción en el momento de registrarla; capturar otra fecha requiere columnas o parámetros nuevos en las RPC.
+4. **ESTADO CASO:** en el Excel lo cambiaba el analista; la plataforma lo importa (decisión de Fase 1). Confirmar con el líder.
+
+**Pendientes de confirmación funcional (no se cambió el comportamiento hasta tener respuesta)**
+- **¿ESTADO CASO seguirá siendo editable por el analista, como en el Excel?** Hoy es de solo lectura e importado. Si se decide que sí, hay que habilitar la columna en los privilegios y en `planChanges` y agregarla al formulario (sección B) con el catálogo `tblEstadoCaso` (Abierta / Suspendida / Cerrada).
+- **¿Qué significan las opciones 1 a 9 de RESULTO EN PRIMERA ENTREGA (`tblRespuestaPrimera`)?** El libro no las describe y ningún registro las usa (solo «Si», «No» o vacío). Mientras no se defina, la ficha conserva Sí/No.
+
+**Pruebas e2e actualizadas en esta fase** (sin quitar comprobaciones de negocio): `analista-demo` ahora verifica que no existen «Cambiar estado», «Resumen de gestión» ni IntelliAssist en la ficha, que la respuesta del proveedor exige su contenido y que ese contenido queda en el historial. Los simuladores HTTP (`analista-supabase`, `bandejas-servidor`, `exportacion`, `importaciones`, `lider`) responden las rutas que la bandeja usa desde la Fase 9 (`case_full`, `providers`, `app_parameters`, `helpeople_requests`), con lo que devolvería la RLS real.
+
 ## Tabla final de cumplimiento
 
 «Verificado localmente» significa PostgreSQL local (PGlite) con `auth.uid()` simulado y/o navegador con HTTP simulado. **Nada se probó contra un proyecto Supabase real**: es el principal pendiente de puesta en marcha.
@@ -260,3 +336,20 @@ Aprobada con las decisiones de arriba.
 - Recuperación y cambio de contraseña, e inicio de sesión por usuario de red (hoy es por correo), siguen pendientes (ver `supabase/README.md`).
 - Tablas de **equipos**: «equipo» del líder es todo el área.
 - Tipos TypeScript generados desde la base (`supabase gen types`).
+
+## Asignación automática por el nombre del saludo del correo (migración 20261112000000)
+- **Regla:** el analista responsable es el nombre completo del saludo del cuerpo («Estimado(a), Nombre Completo»). Remitente, destinatario, asunto y usuario afectado no lo identifican; se conservan como metadatos.
+- **Resolución (única fuente):** `public.resolve_analyst_by_name(nombre, área)` compara `normalize_text` del nombre con `profiles.full_name` de perfiles activos con rol `ANALYST_N2` del área. Sin coincidencias parciales; con 0 o más de 1 perfil no asigna (antes `limit 2` elegía uno arbitrario).
+- **Sin asignación:** el caso ingresa igual con la marca `analista_sin_identificar`, el nombre del saludo en `legacy_owner`, y el motivo (`sin_coincidencia`, `ambiguo`, `sin_nombre`) en `processed_emails.payload.owner_resolution` y en la respuesta. Aparece en Inconsistencias como «Sin responsable asignado». Al asignarlo el líder, la marca se retira sola.
+- **Usuario enviado:** `p_owner_username` ya no sale del destinatario; solo se acepta si el correo no trae nombre (`--dueno-fijo`, pruebas).
+- **Verificación:** pruebas locales en PGlite (ingest-email-test.mjs, 39) y Python (33). Pendiente: aplicar la migración en el proyecto real y probar con Outlook real.
+
+## Recepción automática de correos (vigilancia)
+- `conector.py --vigilar` (+ `vigilar.cmd`): lee la carpeta cada 30 s y envía solo los correos nuevos; el estado local (`estado-vigilancia.json`, solo id/estado/hora) evita reenviar. Los errores de Outlook o de red no la detienen; un 401/403 sí. Pruebas: `test_vigilancia.py` (5) y un ciclo completo con Outlook simulado y servidor local. Pendiente: validar en el Windows real y, si 30 s no basta, evaluar los eventos de Outlook (ItemAdd).
+- **Velocidad:** el conector escucha el evento `ItemAdd` de Outlook (`EscuchaCarpeta`) y procesa el correo al instante; el sondeo (15 s) queda como respaldo. La lista «Mis casos asignados» se actualiza sola cada 10 s con la pestaña visible (`useAutoRefresh`). Un teléfono sin dígitos («- EXT») ya no se guarda. Sin probar con Outlook real: los eventos COM solo se pueden verificar en Windows.
+- **Arranque automático sin ventana:** `instalar-automatico.cmd` (acceso en la carpeta de Inicio, sin administrador) → `vigilar-oculto.vbs` → `vigilar-silencioso.cmd` (reinicia a los 60 s si se cae; no insiste con token rechazado, código 4) → `conector.py --vigilar --log vigilancia.log`. En segundo plano no abre Outlook. Sin probar en Windows real: solo con Outlook simulado.
+
+## Reorganización: todo el servidor en `backend/` (2026-11-12)
+Las rutas de los registros anteriores de este documento son las de entonces. Equivalencias actuales:
+`supabase/migrations`, `supabase/functions`, `supabase/config.toml` → `backend/supabase/…` · `supabase/scripts/*`, `supabase/bootstrap_first_admin.sql`, `supabase/seed_demo_cases.sql`, `supabase/salida-migracion` → `backend/scripts/…` · `supabase/tests` → `backend/tests` · `conector-outlook` → `backend/conector-outlook` · `deno.lock` → `backend/deno.lock`.
+La CLI de Supabase se usa con `--workdir backend` desde la raíz. No se cambió ningún archivo de migración ya aplicado (el comentario de `20261105010000_catalogo_base.sql` conserva la ruta antigua del generador).

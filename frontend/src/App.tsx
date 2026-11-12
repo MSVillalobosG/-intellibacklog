@@ -1,8 +1,9 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes } from 'react-router-dom'
 import AdminLayout from './layouts/AdminLayout'
 import AssignedCasesPage from './features/cases/pages/AssignedCasesPage'
 import CaseDetailPage from './features/cases/pages/CaseDetailPage'
 import TraceabilityPage from './features/cases/pages/TraceabilityPage'
+import AnalystIndicatorsPage from './features/cases/pages/AnalystIndicatorsPage'
 import { AuthProvider } from './features/auth/AuthProvider'
 import LoginPage from './features/auth/LoginPage'
 import ProfilePage from './features/auth/ProfilePage'
@@ -15,9 +16,8 @@ import CatalogsPage from './features/admin/CatalogsPage'
 import ParametersPage from './features/admin/ParametersPage'
 import UsersPage from './features/users/UsersPage'
 
-function App() {
+function AppRoutes() {
   return (
-    <BrowserRouter>
       <AuthProvider>
         <Routes>
           <Route path="login" element={<LoginPage />} />
@@ -29,6 +29,9 @@ function App() {
               </Route>
               <Route element={<RequirePermission permissions={['audit.read.own', 'audit.read.team']} />}>
                 <Route path="activity" element={<TraceabilityPage />} />
+              </Route>
+              <Route element={<RequirePermission permissions={['cases.read.own']} />}>
+                <Route path="my-indicators" element={<AnalystIndicatorsPage />} />
               </Route>
               <Route element={<RequirePermission permissions={['cases.read.team']} />}>
                 <Route path="dashboard" element={<DashboardPage />} />
@@ -53,8 +56,14 @@ function App() {
           </Route>
         </Routes>
       </AuthProvider>
-    </BrowserRouter>
   )
+}
+
+// A data router (one catch-all route that renders the routes above) is what lets the case sheet block navigation with unsaved edits.
+const router = createBrowserRouter([{ path: '*', element: <AppRoutes /> }])
+
+function App() {
+  return <RouterProvider router={router} />
 }
 
 export default App

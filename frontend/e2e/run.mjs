@@ -13,7 +13,8 @@ const only = process.argv.slice(2)
 
 const servers = []
 function startVite(port, env) {
-  const child = spawn('npx', ['vite', '--port', port, '--strictPort'], { cwd: root, env: { ...process.env, ...env }, stdio: 'ignore', detached: true })
+  // INGESTA_LOCAL=off: las pruebas nunca leen la carga local de correos reales (frontend/.ingesta-local).
+  const child = spawn('npx', ['vite', '--port', port, '--strictPort'], { cwd: root, env: { ...process.env, ...env, INGESTA_LOCAL: 'off' }, stdio: 'ignore', detached: true })
   servers.push(child)
   return child
 }

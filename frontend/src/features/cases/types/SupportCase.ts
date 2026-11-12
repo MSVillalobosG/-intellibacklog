@@ -20,6 +20,8 @@ export type ExternalCaseIdentifiers = {
   requestId?: string
   /** Excel HELPDESK PROVEEDOR. */
   providerServiceNumber?: string
+  /** Base SN1 # ORDEN SERVICIO; in the assignment mail, «orden de servicio No. …» (not the request id). */
+  orderNumber?: string
 }
 
 /** Optional information from the original Outlook assignment message. */
@@ -125,6 +127,8 @@ export type CaseOrigin = {
   source: 'demo' | 'excel' | 'outlook' | 'manual'
   sourceRecordId?: string
   importedAt?: ISODateTime
+  /** Marks set by the server, e.g. «pendiente_validacion_sn1» or «orden_distinta_sn1» for cases created from a mail. */
+  flags?: string[]
 }
 
 /** One field change inside a history event. Values are stored as display text so the audit entry never changes. */
@@ -139,6 +143,8 @@ export type CaseHistoryChange = {
 export type CaseHistoryEvent = {
   id: string
   at: ISODateTime
+  /** Event type recorded in case_audit_log (NOVELTY, STATUS_CHANGED, CASE_CLOSED…); absent in history saved before it existed. */
+  type?: string
   actor: string
   title: string
   changes?: CaseHistoryChange[]

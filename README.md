@@ -19,7 +19,11 @@ Sin las variables de Supabase la aplicación arranca en **modo demostración** (
 frontend/   React 19 + TypeScript + Vite + MUI + Tailwind (puerto 5174)
   src/features/{auth,cases,leader,admin,export,users}   módulos por función
   e2e/                                                    pruebas de extremo a extremo (Playwright)
-supabase/   migraciones SQL versionadas, función Edge de usuarios, scripts, seeds y pruebas de base de datos
+backend/    todo el lado del servidor (ver backend/README.md)
+  supabase/       migraciones SQL versionadas y funciones Edge (lo que lee la CLI de Supabase)
+  scripts/        herramientas de datos, primer administrador y casos de demostración
+  tests/          pruebas de base de datos y rendimiento
+  conector-outlook/   lectura automática de correos de Outlook (Windows)
 docs/AVANCE.md   registro por fase, decisiones, equivalencias de nombres y tabla de cumplimiento
 exel/       Excel original (no se versiona; datos reales)
 ```
@@ -29,7 +33,7 @@ exel/       Excel original (no se versiona; datos reales)
 1. `pnpm install` en la raíz y en `frontend/` (el repositorio usa **pnpm**).
 2. Modo demostración: `pnpm --dir frontend dev` → http://localhost:5174.
 3. Con Supabase: crea el proyecto, ejecuta las migraciones en orden, crea el primer administrador, despliega la función `admin-users` y copia `frontend/.env.example` a `frontend/.env` con `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` (**nunca** la clave `service_role`). Pasos detallados en [supabase/README.md](supabase/README.md).
-4. Carga de datos: catálogo base (migración generada desde el Excel), casos de demostración opcionales (`supabase/seed_demo_cases.sql`) y migración del histórico con `supabase/scripts/migrar_historico.py`.
+4. Carga de datos: catálogo base (migración generada desde el Excel), casos de demostración opcionales (`backend/scripts/seed_demo_cases.sql`) y migración del histórico con `supabase/scripts/migrar_historico.py`.
 
 ## Verificación
 
@@ -38,6 +42,7 @@ exel/       Excel original (no se versiona; datos reales)
 | `pnpm lint` · `pnpm build` | ESLint y chequeo de tipos + compilación |
 | `pnpm --dir frontend test` | Pruebas unitarias (reglas de cierre, semáforo, lectura de archivos, exportación) |
 | `pnpm test:db` | Migraciones, RLS, triggers, reglas de negocio, catálogo, importaciones y migración del histórico en PostgreSQL local (PGlite) |
+| `pnpm test:conector` | Extracción de los correos de Outlook y estado de la vigilancia (Python, sin Outlook) |
 | `pnpm test:perf` | 20.000 casos y 100.000 eventos: tiempos de las consultas principales |
 | `pnpm --dir frontend e2e` | Flujos completos en el navegador (requiere `npx playwright-core install chromium`) |
 

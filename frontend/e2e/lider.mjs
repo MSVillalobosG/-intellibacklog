@@ -41,6 +41,10 @@ await p.route('http://localhost:54321/**', async (route) => {
   if (path === '/rest/v1/root_cause_catalog') return json([])
   if (path === '/rest/v1/case_audit_log') return json([])
   if (path.startsWith('/rest/v1/rpc/')) { calls.push({ path, body }); return route.fulfill({ status: 204, headers: cors }) }
+  // Rutas que pide la bandeja desde la Fase 9 (catálogo de proveedores y parámetro de días sin gestión).
+  if (path === '/rest/v1/providers') return json([{ name: 'PROVEEDOR ALFA' }])
+  if (path === '/rest/v1/app_parameters') return json(single ? { value: '5' } : [{ value: '5' }])
+  if (path === '/rest/v1/helpeople_requests') return json([])
   return route.fulfill({ status: 404, headers: cors, body: '{}' })
 })
 await p.goto(`${MOCK}/`); await p.waitForURL(/login/)

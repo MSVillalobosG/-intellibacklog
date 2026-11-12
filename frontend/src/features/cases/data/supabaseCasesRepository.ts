@@ -4,7 +4,7 @@ import type { SortKey } from './caseDisplay'
 import { caseViews, getView } from './caseViews'
 import {
   ACTIVITY_TYPES, activityTypeOf, type ActivityItem, type ActivityPage, type ActivityQuery, type CaseAction, type CaseCatalogs, type CasePage,
-  type CaseQuery, type CaseScope, type CaseSummary, type CasesRepository, type RootCauseOption, type StatusOption, type UpdateResult,
+  type CaseQuery, type CaseScope, type CaseSummary, type CasesRepository, type IndicatorCase, type RootCauseOption, type StatusOption, type UpdateResult,
 } from './repositoryTypes'
 import type {
   CaseDateValue, CaseHistoryEvent, CaseManagementUpdate, ISODateTime, SupportCase,
@@ -42,12 +42,12 @@ function dateOf(value: unknown, dateOnly: boolean): CaseDateValue | undefined {
   return date(value)
 }
 
-function mapCase(row: Row, history?: CaseHistoryEvent[]): SupportCase {
+function mapCase(row: Row, history?: CaseHistoryEvent[], helpeopleOrderStatus?: string): SupportCase {
   const dateOnly = Array.isArray(row.migration_flags) && row.migration_flags.includes('fechas_sin_hora')
   const m: Row = (Array.isArray(row.case_management) ? row.case_management[0] : row.case_management) ?? {}
   return {
     id: row.id,
-    identifiers: { requestId: opt(row.request_id), providerServiceNumber: opt(row.provider_service_number) },
+    identifiers: { requestId: opt(row.request_id), providerServiceNumber: opt(row.provider_service_number), orderNumber: opt(row.order_number) },
     application: opt(row.application),
     applicationId: opt(row.application_id),
     subject: opt(row.subject),
@@ -61,7 +61,7 @@ function mapCase(row: Row, history?: CaseHistoryEvent[]): SupportCase {
       owner: opt(row.owner?.full_name), ownerId: opt(row.owner_id), providerName: opt(m.provider_name),
       currentManagementStatus: opt(m.current_management_status), caseStatus: opt(m.case_status),
       observations: opt(m.observations), errorType: opt(m.error_type), customerAffected: opt(m.customer_affected),
-      escalatedToN3: opt(m.escalated_to_n3), priority: opt(m.priority),
+      escalatedToN3: opt(m.escalated_to_n3), priority: opt(m.priority), sourceStatus: helpeopleOrderStatus,
     },
     dates: {
       dueDate: date(row.due_at ?? row.due_date), lastManagedAt: dateOf(m.last_managed_at, dateOnly), lastProviderResponseAt: dateOf(m.last_provider_response_at, dateOnly),
@@ -74,7 +74,7 @@ function mapCase(row: Row, history?: CaseHistoryEvent[]): SupportCase {
       resolvedOnFirstDelivery: opt(m.resolved_on_first_delivery), causedOutage: opt(m.caused_outage), correctionApplied: opt(m.correction_applied),
     },
     rootCause: { id: opt(m.root_cause_id), group: opt(m.root_cause_group), description: opt(m.root_cause) },
-    origin: { source: ORIGIN_SOURCE[row.origin as string] ?? 'manual', sourceRecordId: row.id },
+    origin: { source: ORIGIN_SOURCE[row.origin as string] ?? 'manual', sourceRecordId: row.id, flags: Array.isArray(row.migration_flags) ? row.migration_flags : undefined },
     history,
   }
 }
@@ -96,7 +96,32 @@ function mapListRow(row: Row): SupportCase {
   }
 }
 
+/** Columns of case_full that the specialized inboxes (pending, escalated, closed) show on top of case_list. */
+const FULL_EXTRAS = 'id, error_type, root_cause_group, root_cause, last_provider_response_at, escalated_to_n3_at, first_response_by_n2_at, solution_minutes, resolved_on_first_delivery, caused_outage, outage_minutes, correction_applied, customer_affected, migration_flags'
+
+/** Merges the extra case_full columns into a list row (dates keep their precision: no time is invented). */
+function withExtras(base: SupportCase, row: Row | undefined): SupportCase {
+  if (!row) return base
+  const dateOnly = Array.isArray(row.migration_flags) && row.migration_flags.includes('fechas_sin_hora')
+  return {
+    ...base,
+    operations: { ...base.operations, errorType: opt(row.error_type), customerAffected: opt(row.customer_affected) },
+    dates: {
+      ...base.dates,
+      lastProviderResponseAt: dateOf(row.last_provider_response_at, dateOnly), escalatedToN3At: dateOf(row.escalated_to_n3_at, dateOnly),
+      firstResponseByN2At: dateOf(row.first_response_by_n2_at, dateOnly),
+    },
+    results: {
+      solutionMinutes: row.solution_minutes == null ? undefined : Number(row.solution_minutes),
+      outageMinutes: row.outage_minutes == null ? undefined : Number(row.outage_minutes),
+      resolvedOnFirstDelivery: opt(row.resolved_on_first_delivery), causedOutage: opt(row.caused_outage), correctionApplied: opt(row.correction_applied),
+    },
+    rootCause: { group: opt(row.root_cause_group), description: opt(row.root_cause) },
+  }
+}
+
 const SORT_COLUMN: Record<SortKey, string> = {
+  closedAt: 'closed_at', provider: 'provider_name',
   requestId: 'request_id', subject: 'subject', application: 'application', status: 'management_status',
   priority: 'priority_rank', lastManagedAt: 'last_managed_at', due: 'due_eff',
 }
@@ -124,7 +149,7 @@ function parseRaw(value: string | null): unknown {
 }
 
 function mapEvent(row: Row): CaseHistoryEvent {
-  const base = { id: String(row.id), at: row.created_at as ISODateTime, actor: row.actor_name as string }
+  const base = { id: String(row.id), at: row.created_at as ISODateTime, actor: row.actor_name as string, type: row.event_type as string }
   if (row.event_type === 'NOVELTY') return { ...base, title: row.description, note: row.new_value ?? 'Sin registrar' }
   if (!row.field) return { ...base, title: row.description }
   const field = row.field === 'owner' ? 'owner' : COLUMN_TO_FIELD[row.field] ?? row.field
@@ -228,7 +253,11 @@ export const supabaseCasesRepository: CasesRepository = {
     const { data: audit, error: auditError } = await client
       .from('case_audit_log').select('*').eq('case_id', caseId).order('created_at').order('id')
     if (auditError) fail('No se pudo cargar el historial del caso', auditError)
-    return mapCase(data as Row, (audit as Row[]).map(mapEvent))
+    // ESTADO (original de Helpeople, Base SN1 «ESTADO ORDEN») is a different datum from ESTADO CASO. The view case_full applies
+    // COALESCE(order_status, case_status), so it is never used here. helpeople_requests is only readable by who can import (RLS):
+    // for the analyst the row is hidden and the value stays undefined ("No disponible") instead of being replaced by another status.
+    const { data: source } = await client.from('helpeople_requests').select('order_status').eq('request_id', (data as Row).request_id).maybeSingle()
+    return mapCase(data as Row, (audit as Row[]).map(mapEvent), opt(source?.order_status as string | null))
   },
 
   async updateOperations(caseId, updates): Promise<UpdateResult | undefined> {
@@ -273,13 +302,26 @@ export const supabaseCasesRepository: CasesRepository = {
     if (query.priority) request = request.eq('priority', query.priority)
     if (query.application) request = request.eq('application', query.application)
     if (query.due) request = request.eq('due_status', query.due)
+    if (query.provider) request = request.eq('provider_name', query.provider)
+    if (query.follow === 'n3') request = request.eq('escalated_to_n3', true)
+    if (query.follow === 'stale' && query.staleDays !== undefined) {
+      const limit = new Date(Date.now() - query.staleDays * 86_400_000).toISOString()
+      request = request.or(`last_managed_at.is.null,last_managed_at.lt.${limit}`)
+    }
     const ascending = query.sort.direction === 'asc'
     request = request.order(SORT_COLUMN[query.sort.key], { ascending, nullsFirst: false })
     if (query.sort.key !== 'requestId') request = request.order('request_id', { ascending: true })
     const from = query.page * query.pageSize
     const { data, count, error } = await request.range(from, from + query.pageSize - 1)
     if (error) fail('No se pudieron cargar los casos', error)
-    return { rows: (data as Row[]).map(mapListRow), total: count ?? 0 }
+    const rows = (data as Row[]).map(mapListRow)
+    // Second query for the page's ids only: the extra columns live in case_full (same RLS as the inbox).
+    // Large pages (the Excel export reads ids 500 at a time) skip it: the export reads case_full itself and the URL would grow too long.
+    const ids = query.pageSize > 100 ? [] : rows.map((r) => r.id)
+    const { data: extras, error: extrasError } = ids.length === 0 ? { data: [], error: null } : await client.from('case_full').select(FULL_EXTRAS).in('id', ids)
+    if (extrasError) fail('No se pudieron cargar los datos de la bandeja', extrasError)
+    const byId = new Map((extras as Row[]).map((r) => [r.id as string, r]))
+    return { rows: rows.map((r) => withExtras(r, byId.get(r.id))), total: count ?? 0 }
   },
 
   async getSummary(scope: CaseScope): Promise<CaseSummary> {
@@ -294,18 +336,56 @@ export const supabaseCasesRepository: CasesRepository = {
       const q = client.from('case_list').select('id', { count: 'exact', head: true })
       return owner ? q.eq('owner_id', owner) : q
     }
-    const [views, overdue, dueSoon] = await Promise.all([
+    const [views, overdue, dueSoon, withDueDate] = await Promise.all([
       Promise.all(caseViews.map((view) => count((q) => q.in('status', view.statuses)))),
       count((q) => q.eq('due_status', 'vencido')),
       count((q) => q.in('due_status', ['hoy', 'dos_dias'])),
+      count((q) => q.neq('due_status', 'sin_fecha')),
     ])
-    return { views: Object.fromEntries(caseViews.map((view, index) => [view.id, views[index]])) as CaseSummary['views'], overdue, dueSoon }
+    return { views: Object.fromEntries(caseViews.map((view, index) => [view.id, views[index]])) as CaseSummary['views'], overdue, dueSoon, withDueDate }
   },
 
   async getApplications(): Promise<string[]> {
     const { data, error } = await requireSupabase().from('applications').select('name').eq('is_active', true).order('name')
     if (error) fail('No se pudieron cargar las aplicaciones', error)
     return (data as Row[]).map((row) => row.name as string)
+  },
+
+  async getProviders(): Promise<string[]> {
+    const { data, error } = await requireSupabase().from('providers').select('name').eq('is_active', true).order('name')
+    if (error) fail('No se pudieron cargar los proveedores', error)
+    return (data as Row[]).map((row) => row.name as string)
+  },
+
+  async getStaleDays(): Promise<number | undefined> {
+    const { data, error } = await requireSupabase().from('app_parameters').select('value').eq('key', 'days_without_management').maybeSingle()
+    if (error) fail('No se pudo cargar el parámetro de días sin gestión', error)
+    const days = Number(data?.value)
+    return Number.isInteger(days) && days > 0 ? days : undefined
+  },
+
+  async getIndicatorSource(): Promise<IndicatorCase[]> {
+    const client = requireSupabase()
+    const owner = await currentUserId()
+    const columns = 'status, application, error_type, root_cause_group, customer_affected, caused_outage, escalated_to_n3, solution_minutes, resolved_on_first_delivery, received_by_n2_at, first_response_by_n2_at, migration_flags'
+    const out: IndicatorCase[] = []
+    // PostgREST returns at most 1,000 rows per request: read in pages until one comes back short.
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await client.from('case_full').select(columns).eq('owner_id', owner).is('voided_at', null)
+        .order('id').range(from, from + 999)
+      if (error) fail('No se pudieron cargar los indicadores', error)
+      for (const r of data as Row[]) {
+        out.push({
+          status: r.status, application: opt(r.application), errorType: opt(r.error_type), rootCauseGroup: opt(r.root_cause_group),
+          customerAffected: opt(r.customer_affected), causedOutage: opt(r.caused_outage), escalatedToN3: opt(r.escalated_to_n3),
+          solutionMinutes: r.solution_minutes == null ? undefined : Number(r.solution_minutes), resolvedOnFirstDelivery: opt(r.resolved_on_first_delivery),
+          receivedAt: opt(r.received_by_n2_at), firstResponseAt: opt(r.first_response_by_n2_at),
+          dateOnly: Array.isArray(r.migration_flags) && r.migration_flags.includes('fechas_sin_hora'),
+        })
+      }
+      if ((data as Row[]).length < 1000) break
+    }
+    return out
   },
 
   async queryActivity(query: ActivityQuery): Promise<ActivityPage> {
@@ -355,22 +435,23 @@ export const supabaseCasesRepository: CasesRepository = {
         if (error) fail('No se pudo registrar la novedad', error)
         break
       }
-      case 'status': {
-        const { error } = await client.from('case_management').update({ current_management_status: action.status }).eq('case_id', caseId)
-        if (error) fail('No se pudo cambiar el estado', error)
-        break
-      }
       case 'provider_escalation': {
         const ticket = await client.from('cases').update({ provider_service_number: action.ticket }).eq('id', caseId).select('id')
         if (ticket.error) fail('No se pudo registrar el ticket del proveedor', ticket.error)
         if (!ticket.data?.length) throw new Error('No tienes permiso para modificar este caso.')
         const { error } = await client.from('case_management').update({ current_management_status: 'Escalado Al Proveedor' }).eq('case_id', caseId)
         if (error) fail('No se pudo escalar al proveedor', error)
+        if (action.info) {
+          const note = await client.rpc('add_case_note', { p_case_id: caseId, p_text: `Escalamiento al proveedor: ${action.info}` })
+          if (note.error) fail('El caso se escaló, pero no se pudo guardar la información de la gestión', note.error)
+        }
         break
       }
       case 'provider_response': {
         const { error } = await client.rpc('register_provider_response', { p_case_id: caseId })
         if (error) fail('No se pudo registrar la respuesta del proveedor', error)
+        const note = await client.rpc('add_case_note', { p_case_id: caseId, p_text: `Respuesta del proveedor: ${action.text}` })
+        if (note.error) fail('La respuesta se registró, pero no se pudo guardar su contenido', note.error)
         break
       }
       case 'n3': {

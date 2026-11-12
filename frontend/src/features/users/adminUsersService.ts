@@ -15,7 +15,7 @@ export type ManagedUser = {
 export type NewUser = { email: string; fullName: string; username: string; role: RoleCode; password: string }
 
 /**
- * Privileged user operations run in the `admin-users` Edge Function (supabase/functions/admin-users),
+ * Privileged user operations run in the `admin-users` Edge Function (backend/supabase/functions/admin-users),
  * which re-checks that the caller is an active ADMIN. The browser never holds a privileged key.
  */
 async function call<T>(body: Record<string, unknown>): Promise<T> {

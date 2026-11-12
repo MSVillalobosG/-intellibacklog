@@ -23,7 +23,8 @@ export function describeFilters(source: ExportSource): string[] {
   if (source.kind === 'inbox') {
     const q = source.query
     return [`Vista: ${getView(q.view).title}`, q.search && `Búsqueda: "${q.search}"`, q.status && `Estado de gestión: ${q.status}`, q.priority && `Prioridad: ${q.priority}`,
-      q.application && `Aplicación: ${q.application}`, q.due && `Plazo: ${DUE_LABELS[q.due]}`].filter((x): x is string => Boolean(x))
+      q.application && `Aplicación: ${q.application}`, q.due && `Plazo: ${DUE_LABELS[q.due]}`,
+      q.provider && `Proveedor: ${q.provider}`, q.follow === 'stale' && 'Seguimiento: sin gestión reciente', q.follow === 'n3' && 'Seguimiento: escalados a N3'].filter((x): x is string => Boolean(x))
   }
   const out: string[] = []
   if (source.query.search) out.push(`Búsqueda global: "${source.query.search}"`)

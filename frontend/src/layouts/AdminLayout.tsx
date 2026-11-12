@@ -28,6 +28,7 @@ import TrendingUpOutlinedIcon from '@mui/icons-material/TrendingUpOutlined'
 import TaskAltOutlinedIcon from '@mui/icons-material/TaskAltOutlined'
 import { caseViews, getView, parseView, type CaseViewId } from '../features/cases/data/caseViews'
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined'
+import QueryStatsOutlinedIcon from '@mui/icons-material/QueryStatsOutlined'
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined'
 import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined'
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined'
@@ -67,7 +68,11 @@ function buildNavigation(isTeam: boolean): NavGroup[] {
     },
     {
       title: 'Seguimiento',
-      items: [{ label: isTeam ? 'Trazabilidad del equipo' : 'Trazabilidad de mis casos', icon: <HistoryOutlinedIcon />, to: '/activity', permissions: auditPermissions }],
+      items: [
+        { label: isTeam ? 'Trazabilidad del equipo' : 'Trazabilidad de mis casos', icon: <HistoryOutlinedIcon />, to: '/activity', permissions: auditPermissions },
+        // Analyst only: leaders and administrators keep their own menu (the leader has the team dashboard).
+        ...(isTeam ? [] : [{ label: 'Indicadores de gestión N2', icon: <QueryStatsOutlinedIcon />, to: '/my-indicators', permissions: ['cases.read.own'] as Permission[] }]),
+      ],
     },
     {
       title: 'Líder',
@@ -99,6 +104,7 @@ function getModuleHeading(pathname: string, viewParam: string | null, isTeam: bo
     return { title: 'Gestión del caso', description: 'Actualiza la gestión y consulta la trazabilidad del caso' }
   }
   if (pathname === '/activity') return { title: 'Trazabilidad', description: 'Eventos registrados en la base de datos para los casos que puedes consultar' }
+  if (pathname === '/my-indicators') return { title: 'Indicadores de gestión N2', description: 'Cálculos sobre tus casos; solo aparece lo que los datos permiten calcular' }
   if (pathname === '/admin/catalogs') return { title: 'Catálogos', description: 'Aplicaciones, proveedores, estados de gestión, tipos de error y causas raíz' }
   if (pathname === '/admin/parameters') return { title: 'Parámetros', description: 'Umbrales de inconsistencias y reglas de la importación de Helpeople' }
   if (pathname === '/admin/users') return { title: 'Gestión de usuarios', description: 'Crea cuentas, asigna roles y activa o desactiva usuarios' }

@@ -4,7 +4,6 @@ import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutlined'
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined'
 import MarkEmailReadOutlinedIcon from '@mui/icons-material/MarkEmailReadOutlined'
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
-import SwapHorizIcon from '@mui/icons-material/SwapHoriz'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined'
 import ReplayIcon from '@mui/icons-material/Replay'
@@ -18,7 +17,7 @@ import { closureRequirements, type ClosureDraft } from '../data/caseRules'
 import type { SupportCase } from '../types/SupportCase'
 
 const NOTE_MAX = 1000
-type ActionKey = 'note' | 'status' | 'provider_escalation' | 'provider_response' | 'n3' | 'close' | 'reopen' | 'void'
+type ActionKey = 'note' | 'provider_escalation' | 'provider_response' | 'n3' | 'close' | 'reopen' | 'void'
 type Tri = 'yes' | 'no' | ''
 const toBool = (value: Tri) => (value === '' ? undefined : value === 'yes')
 const toTri = (value?: boolean): Tri => (value === undefined ? '' : value ? 'yes' : 'no')
@@ -48,7 +47,6 @@ function CaseActionsBar({ supportCase, catalogs, canEdit, canReopen = false, can
 
   const buttons: { key: ActionKey; label: string; icon: ReactNode; disabledReason?: string }[] = [
     { key: 'note', label: 'Agregar novedad', icon: <ChatBubbleOutlineIcon /> },
-    { key: 'status', label: 'Cambiar estado', icon: <SwapHorizIcon />, disabledReason: closed ? 'El caso está cerrado.' : undefined },
     { key: 'provider_escalation', label: 'Escalar al proveedor', icon: <UploadFileOutlinedIcon />, disabledReason: closed ? 'El caso está cerrado.' : escalatedToProvider ? 'Ya está escalado al proveedor.' : undefined },
     { key: 'provider_response', label: 'Respuesta del proveedor', icon: <MarkEmailReadOutlinedIcon />, disabledReason: !escalatedToProvider ? 'Solo aplica cuando el caso está escalado al proveedor.' : undefined },
     { key: 'n3', label: 'Escalar a N3', icon: <TrendingUpIcon />, disabledReason: closed ? 'El caso está cerrado.' : n3Done ? 'Ya fue escalado a N3.' : undefined },
@@ -82,13 +80,8 @@ function CaseActionsBar({ supportCase, catalogs, canEdit, canReopen = false, can
       </Box>
 
       <NoteDialog open={active === 'note'} onClose={() => setActive(null)} onAction={onAction} />
-      <StatusDialog open={active === 'status'} onClose={() => setActive(null)} onAction={onAction} current={status} catalogs={catalogs} />
-      <ProviderEscalationDialog key={`prov-${historyKey}`} open={active === 'provider_escalation'} onClose={() => setActive(null)} onAction={onAction} ticket={supportCase.identifiers?.providerServiceNumber} />
-      <ConfirmDialog
-        open={active === 'provider_response'} onClose={() => setActive(null)} title="Registrar respuesta del proveedor"
-        text="Se guardará ahora la fecha y hora de la última respuesta del proveedor. Queda en el historial."
-        confirmLabel="Registrar respuesta" action={{ type: 'provider_response' }} onAction={onAction}
-      />
+      <ProviderEscalationDialog key={`prov-${historyKey}`} open={active === 'provider_escalation'} onClose={() => setActive(null)} onAction={onAction} ticket={supportCase.identifiers?.providerServiceNumber} application={supportCase.application} />
+      <ProviderResponseDialog key={`resp-${historyKey}`} open={active === 'provider_response'} onClose={() => setActive(null)} onAction={onAction} />
       <ConfirmDialog
         open={active === 'n3'} onClose={() => setActive(null)} title="Escalar a N3"
         text="Se marcará el caso como escalado a N3 y se guardará la fecha automáticamente. Esta acción no se puede revertir."
@@ -160,28 +153,31 @@ function NoteDialog({ open, onClose, onAction }: DialogProps) {
   )
 }
 
-function StatusDialog({ open, onClose, onAction, current, catalogs }: DialogProps & { current: string; catalogs?: CaseCatalogs }) {
-  const options = (catalogs?.managementStatuses ?? []).filter((s) => !s.isClosing)
-  const [value, setValue] = useState('')
-  const selected = value || current
+function ProviderEscalationDialog({ open, onClose, onAction, ticket, application }: DialogProps & { ticket?: string; application?: string }) {
+  const [value, setValue] = useState(ticket ?? '')
+  const [info, setInfo] = useState('')
   return (
-    <ActionDialog open={open} title="Cambiar estado de gestión" onClose={onClose} confirmLabel="Cambiar estado" canConfirm={selected !== current && selected !== ''}
-      onConfirm={() => onAction({ type: 'status', status: selected })}>
-      <TextField select fullWidth label="Estado de gestión" value={options.some((o) => o.name === selected) ? selected : ''} onChange={(e) => setValue(e.target.value)}>
-        {options.map((option) => <MenuItem key={option.name} value={option.name}>{option.name}</MenuItem>)}
-      </TextField>
-      <Typography className="text-xs text-slate-500">Para escalar al proveedor usa «Escalar al proveedor» (exige el ticket) y para terminar el caso usa «Cerrar caso».</Typography>
+    <ActionDialog open={open} title="Escalar al proveedor" onClose={onClose} confirmLabel="Escalar al proveedor" canConfirm={value.trim().length > 0}
+      onConfirm={() => onAction({ type: 'provider_escalation', ticket: value.trim(), info: info.trim() || undefined })}>
+      <TextField autoFocus fullWidth required label="Ticket del proveedor (Helpdesk proveedor)" value={value} onChange={(e) => setValue(e.target.value)}
+        helperText={ticket ? 'Ya hay un ticket guardado en el caso: confírmalo o corrígelo.' : 'Sin ticket no se puede escalar.'} />
+      <TextField multiline minRows={2} fullWidth label="Información de la gestión (opcional)" value={info} onChange={(e) => setInfo(e.target.value)}
+        placeholder="Qué se le pidió al proveedor…" slotProps={{ htmlInput: { maxLength: 900 } }} />
+      <Typography className="text-xs text-slate-500">
+        El proveedor se asigna solo según la aplicación{application ? ` (${application})` : ''}. El estado pasa a «Escalado Al Proveedor» y la fecha y hora del escalamiento se registran al confirmar; no se editan. Queda en el historial.
+      </Typography>
     </ActionDialog>
   )
 }
 
-function ProviderEscalationDialog({ open, onClose, onAction, ticket }: DialogProps & { ticket?: string }) {
-  const [value, setValue] = useState(ticket ?? '')
+function ProviderResponseDialog({ open, onClose, onAction }: DialogProps) {
+  const [text, setText] = useState('')
   return (
-    <ActionDialog open={open} title="Escalar al proveedor" onClose={onClose} confirmLabel="Escalar al proveedor" canConfirm={value.trim().length > 0}
-      onConfirm={() => onAction({ type: 'provider_escalation', ticket: value.trim() })}>
-      <TextField autoFocus fullWidth required label="Ticket del proveedor (Helpdesk proveedor)" value={value} onChange={(e) => setValue(e.target.value)} />
-      <Typography className="text-xs text-slate-500">El proveedor se asigna solo según la aplicación del caso. Sin ticket no se puede escalar.</Typography>
+    <ActionDialog open={open} title="Respuesta del proveedor" onClose={onClose} confirmLabel="Registrar respuesta" canConfirm={text.trim().length > 0}
+      onConfirm={async () => { await onAction({ type: 'provider_response', text: text.trim() }); setText('') }}>
+      <TextField autoFocus multiline minRows={4} fullWidth required label="Contenido de la respuesta" value={text} onChange={(e) => setText(e.target.value)}
+        placeholder="Qué respondió el proveedor…" slotProps={{ htmlInput: { maxLength: 900 } }} />
+      <Typography className="text-xs text-slate-500">La fecha y hora de la respuesta se registran al confirmar y actualizan la última respuesta del proveedor. El texto se agrega al historial.</Typography>
     </ActionDialog>
   )
 }
@@ -204,7 +200,10 @@ function ConfirmDialog({ open, onClose, title, text, confirmLabel, action, onAct
   )
 }
 
-/** Closing assistant: shows what is still missing (rule 5) and lets the analyst complete it in one place. */
+/**
+ * Closing assistant (rule 5). It only asks for what the case still lacks: what is already saved in the case sheet is listed as
+ * «ya registrado» and is not asked again (it is corrected in the form, not here). The database validates the closure again.
+ */
 function CloseDialog({ open, onClose, onAction, supportCase, catalogs, loadRootCauses }: DialogProps & { supportCase: SupportCase; catalogs?: CaseCatalogs; loadRootCauses: () => Promise<RootCauseOption[]> }) {
   const [errorType, setErrorType] = useState(supportCase.operations?.errorType ?? '')
   const [rootCause, setRootCause] = useState<RootCauseOption | null>(null)
@@ -215,6 +214,14 @@ function CloseDialog({ open, onClose, onAction, supportCase, catalogs, loadRootC
   const [firstDelivery, setFirstDelivery] = useState<Tri>(toTri(supportCase.results?.resolvedOnFirstDelivery))
   const [options, setOptions] = useState<RootCauseOption[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
+
+  // What was missing when the dialog was built (it is rebuilt after every saved change): only that is asked here.
+  const missingAtOpen = useMemo(() => new Set(closureRequirements({
+    errorType: supportCase.operations?.errorType, rootCauseId: supportCase.rootCause?.id, customerAffected: supportCase.operations?.customerAffected,
+    causedOutage: supportCase.results?.causedOutage, outageMinutes: supportCase.results?.outageMinutes, correctionApplied: supportCase.results?.correctionApplied,
+    resolvedOnFirstDelivery: supportCase.results?.resolvedOnFirstDelivery,
+  }).filter((r) => r.missing).map((r) => r.key)), [supportCase])
+  const ask = (key: keyof ClosureDraft) => missingAtOpen.has(key)
 
   useEffect(() => {
     if (!open) return
@@ -232,6 +239,15 @@ function CloseDialog({ open, onClose, onAction, supportCase, catalogs, loadRootC
   }), [errorType, rootCause, affected, outage, minutes, correction, firstDelivery])
   const requirements = closureRequirements(draft)
   const missing = requirements.filter((r) => r.missing)
+  const yn = (v: Tri) => (v === 'yes' ? 'Sí' : 'No')
+  const registered: [string, string][] = [
+    ...(!ask('errorType') ? [['Tipo de error', errorType] as [string, string]] : []),
+    ...(!ask('rootCauseId') ? [['Causa raíz', supportCase.rootCause?.description ?? rootCause?.label ?? ''] as [string, string]] : []),
+    ...(!ask('customerAffected') ? [['¿Afectó al cliente?', yn(affected)] as [string, string]] : []),
+    ...(!ask('causedOutage') ? [['¿Causó indisponibilidad?', outage === 'yes' && !ask('outageMinutes') ? `Sí · ${minutes} min` : yn(outage)] as [string, string]] : []),
+    ...(!ask('correctionApplied') ? [['¿Requirió corrección?', yn(correction)] as [string, string]] : []),
+    ...(!ask('resolvedOnFirstDelivery') ? [['¿Resultó en primera entrega?', yn(firstDelivery)] as [string, string]] : []),
+  ]
 
   return (
     <ActionDialog open={open} title="Cerrar caso" maxWidth="sm" onClose={onClose} confirmLabel="Cerrar caso" canConfirm={missing.length === 0}
@@ -255,22 +271,36 @@ function CloseDialog({ open, onClose, onAction, supportCase, catalogs, loadRootC
           ))}
         </ul>
       </Box>
-      <TextField select fullWidth required label="Tipo de error" value={catalogs?.errorTypes.includes(errorType) ? errorType : ''} onChange={(e) => setErrorType(e.target.value)}>
-        {(catalogs?.errorTypes ?? []).map((type) => <MenuItem key={type} value={type}>{type}</MenuItem>)}
-      </TextField>
-      <Autocomplete
-        options={options} value={rootCause} onChange={(_, option) => setRootCause(option)} groupBy={(option) => option.group}
-        getOptionLabel={(option) => `${option.code} · ${option.label}`} isOptionEqualToValue={(a, b) => a.id === b.id}
-        noOptionsText={supportCase.applicationId || supportCase.application ? 'No hay causas raíz para la aplicación de este caso.' : 'El caso no tiene aplicación asignada.'}
-        renderInput={(params) => <TextField {...params} required label="Causa raíz (del catálogo de la aplicación)" placeholder="Busca por código o texto" error={Boolean(loadError)} helperText={loadError ?? undefined} />}
-      />
+      {registered.length > 0 && (
+        <Box>
+          <Typography className="mb-1 text-[13px] font-semibold text-slate-700">Ya registrado en el caso (no se vuelve a pedir)</Typography>
+          <Box component="dl" className="m-0 grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
+            {registered.map(([label, value]) => (
+              <Box key={label} className="flex gap-1.5 text-xs"><dt className="text-slate-500">{label}</dt><dd className="m-0 font-medium text-slate-800">{value}</dd></Box>
+            ))}
+          </Box>
+        </Box>
+      )}
+      {ask('errorType') && (
+        <TextField select fullWidth required label="Tipo de error" value={catalogs?.errorTypes.includes(errorType) ? errorType : ''} onChange={(e) => setErrorType(e.target.value)}>
+          {(catalogs?.errorTypes ?? []).map((type) => <MenuItem key={type} value={type}>{type}</MenuItem>)}
+        </TextField>
+      )}
+      {ask('rootCauseId') && (
+        <Autocomplete
+          options={options} value={rootCause} onChange={(_, option) => setRootCause(option)} groupBy={(option) => option.group}
+          getOptionLabel={(option) => `${option.code} · ${option.label}`} isOptionEqualToValue={(a, b) => a.id === b.id}
+          noOptionsText={supportCase.applicationId || supportCase.application ? 'No hay causas raíz para la aplicación de este caso.' : 'El caso no tiene aplicación asignada.'}
+          renderInput={(params) => <TextField {...params} required label="Causa raíz (del catálogo de la aplicación)" placeholder="Busca por código o texto" error={Boolean(loadError)} helperText={loadError ?? (rootCause ? `Grupo: ${rootCause.group}` : undefined)} />}
+        />
+      )}
       <Box className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <TriField label="¿Afectó al cliente?" value={affected} onChange={setAffected} />
-        <TriField label="¿Resultó en primera entrega?" value={firstDelivery} onChange={setFirstDelivery} />
-        <TriField label="¿Requirió corrección?" value={correction} onChange={setCorrection} />
-        <TriField label="¿Causó indisponibilidad?" value={outage} onChange={setOutage} />
+        {ask('customerAffected') && <TriField label="¿Afectó al cliente?" value={affected} onChange={setAffected} />}
+        {ask('resolvedOnFirstDelivery') && <TriField label="¿Resultó en primera entrega?" value={firstDelivery} onChange={setFirstDelivery} />}
+        {ask('correctionApplied') && <TriField label="¿Requirió corrección?" value={correction} onChange={setCorrection} />}
+        {ask('causedOutage') && <TriField label="¿Causó indisponibilidad?" value={outage} onChange={setOutage} />}
       </Box>
-      {outage === 'yes' && (
+      {outage === 'yes' && (ask('causedOutage') || ask('outageMinutes')) && (
         <TextField type="number" fullWidth required label="Minutos de indisponibilidad" value={minutes} onChange={(e) => setMinutes(e.target.value)} slotProps={{ htmlInput: { min: 0, step: 'any' } }} />
       )}
     </ActionDialog>

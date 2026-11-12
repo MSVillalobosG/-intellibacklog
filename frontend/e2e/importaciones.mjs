@@ -34,6 +34,11 @@ await p.route('http://localhost:54321/**', async (route) => {
   if (path.endsWith('/rpc/import_helpeople_batch')) { batches.push(body); return json({ read: body.p_rows.length, created: 0, updated: body.p_rows.length - 1, rejected: 1, skipped_not_n2: 0, unregistered: 0, errors: [{ row: 1, request_id: 'X', reason: 'Motivo de prueba' }] }) }
   if (path.endsWith('/rpc/import_root_causes_batch')) { batches.push(body); return json({ read: body.p_rows.length, created: body.p_rows.length, skipped_existing: 0, rejected: 0, errors: [] }) }
   if (path === '/rest/v1/management_statuses' || path === '/rest/v1/error_types' || path === '/rest/v1/applications') return json([])
+  // Rutas que pide la bandeja desde la Fase 9 (catálogo de proveedores y parámetro de días sin gestión).
+  if (path === '/rest/v1/providers') return json([{ name: 'PROVEEDOR ALFA' }])
+  if (path === '/rest/v1/app_parameters') return json(single ? { value: '5' } : [{ value: '5' }])
+  if (path === '/rest/v1/helpeople_requests') return json([])
+  if (path === '/rest/v1/case_full') return json([])
   return route.fulfill({ status: 404, headers: cors, body: '{}' })
 })
 await p.goto(`${MOCK}/`); await p.waitForURL(/login/)

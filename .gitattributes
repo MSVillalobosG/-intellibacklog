@@ -1,0 +1,7 @@
+# Los scripts de Windows deben conservar CRLF; el resto del texto se normaliza a LF.
+* text=auto
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.vbs text eol=crlf
+*.sh text eol=lf
+*.xlsx binary

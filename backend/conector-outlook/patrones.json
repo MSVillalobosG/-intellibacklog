@@ -1,0 +1,13 @@
+{
+  "_nota": "Formato del correo de asignación de Helpeople: asunto «Asignación de Servicio No. 515752» (número de SOLICITUD); cuerpo con «la orden de servicio No.514911 ha sido asignada a ud» (número de ORDEN), Usuario, Teléfono, Ubicación y «Descripción de la solicitud:». Se usa el primer grupo de captura de la primera expresión que coincida (asunto primero, luego cuerpo). La aplicación no viene en el correo. description_end: pies conocidos que cierran la descripción (si no aparece ninguno, la descripción se marca para revisión). business_refs: referencias de negocio citadas en el cuerpo; se guardan solo como metadato, nunca como ticket.",
+  "request_id": ["(?i)Asignaci[oó]n de Servicio\\s*No\\.?\\s*(\\d+)"],
+  "order_number": ["(?i)orden de servicio\\s*No\\.?\\s*(\\d+)"],
+  "owner_name": ["(?i)Estimado\\(a\\)\\s*,\\s*([^\\r\\n]+)"],
+  "affected_user": ["(?i)Usuario\\s*:\\s*([^\\r\\n]+)"],
+  "phone": ["(?i)Tel[eé]fono\\s*:\\s*([^\\r\\n]+)"],
+  "phone_extension": ["(?i)Tel[eé]fono\\s*:[^\\r\\n]*?\\bEXT\\.?\\s*(\\d+)"],
+  "location": ["(?i)Ubicaci[oó]n\\s*:\\s*([^\\r\\n]+)"],
+  "description": ["(?is)Descripci[oó]n de la solicitud\\s*:\\s*(.*?)\\s*(?:Para ir a la Solicitud|Por favor no responda|\\Z)"],
+  "description_end": ["(?i)Para ir a la Solicitud", "(?i)Por favor no responda"],
+  "business_refs": ["\\b(RF\\d{4,})\\b", "(?i)Referencia(?: de (?:la )?operaci[oó]n)?\\s*:\\s*([A-Z0-9][A-Z0-9-]{3,})"]
+}

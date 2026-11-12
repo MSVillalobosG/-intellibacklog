@@ -28,7 +28,7 @@ await p.route('http://localhost:54321/**', async (route) => {
   if (path === '/rest/v1/case_list') return method === 'HEAD' ? route.fulfill({ status: 200, headers: { ...cors, 'content-range': '*/1' } }) : json([{ id: 'c1', request_id: 'REQ-100', subject: 'Caso de prueba', application: 'APP ALFA', status: 'En gestión', owner_id: UID, owner_name: 'Ana Analista', priority: 'Alta', management_status: 'Diagnostico SN2', helpeople_status: 'Abierta', due_eff: '2026-10-01T10:00:00+00:00', due_status: 'vencido' }], { 'content-range': '0-0/1' })
   if (path === '/rest/v1/applications') return json([{ name: 'APP ALFA' }])
   if (path === '/rest/v1/cases' && method === 'GET') {
-    const row = { id: 'c1', request_id: 'REQ-100', provider_service_number: null, subject: 'Caso de prueba', application: 'APP ALFA', application_id: 'app1', status: 'En gestión', affected_user: 'Usuario X', owner_id: UID, owner: { full_name: 'Ana Analista' }, origin: 'manual', due_at: '2026-10-01T10:00:00+00:00', related_request_ids: [],
+    const row = { id: 'c1', request_id: 'REQ-100', provider_service_number: null, subject: 'Caso de prueba', application: 'APP ALFA', application_id: 'app1', status: 'En gestión', affected_user: 'Usuario X', owner_id: UID, owner: { full_name: 'Ana Analista' }, order_number: '514911', migration_flags: ['pendiente_validacion_sn1'], origin: 'correo', due_at: '2026-10-01T10:00:00+00:00', related_request_ids: [],
       case_management: { priority: 'Alta', current_management_status: 'Diagnostico SN2', case_status: 'Abierta', last_managed_at: '2026-10-22T09:15:00+00:00', escalated_to_n3: false } }
     return json(single ? row : [row])
   }
@@ -42,6 +42,12 @@ await p.route('http://localhost:54321/**', async (route) => {
   if (path === '/rest/v1/error_types') return json([{ name: 'Error de Aplicación' }, { name: 'Error de Usuario' }])
   if (path === '/rest/v1/root_cause_catalog') return json([{ id: 'rc1', code: 'AL1', group_name: 'Tecnológico', final_cause: 'Falla de aplicación - prueba' }])
   if (path === '/rest/v1/case_audit_log') return json([{ id: 1, case_id: 'c1', event_type: 'CASE_CREATED', description: 'Caso creado: REQ-100', actor_name: 'Líder', created_at: '2026-10-20T10:00:00+00:00', field: null }])
+  // Rutas que usa la bandeja/ficha desde la Fase 9: columnas extra de case_full, catálogo de proveedores, parámetro de días sin gestión.
+  // helpeople_requests responde vacío, como la RLS real para un analista (solo lo lee quien puede importar).
+  if (path === '/rest/v1/case_full') return json([])
+  if (path === '/rest/v1/providers') return json([{ name: 'PROVEEDOR ALFA' }])
+  if (path === '/rest/v1/app_parameters') return json(single ? { value: '5' } : [{ value: '5' }])
+  if (path === '/rest/v1/helpeople_requests') return json([])
   return route.fulfill({ status: 404, headers: cors, body: '{}' })
 })
 await p.goto(`${MOCK}/`); await p.waitForURL(/login/)
@@ -50,6 +56,8 @@ await p.waitForSelector('table')
 await p.goto(`${MOCK}/cases/c1`); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
 ok('muestra plazo vencido (vence 2026-10-01 y hoy es posterior)', await p.getByText('Vencido').first().isVisible())
 ok('muestra estado de Helpeople de solo lectura', await p.getByText('Abierta').first().isVisible())
+ok('caso llegado por correo: muestra la orden de servicio y que IDSOLICITUD está pendiente de confirmar en Base SN1',
+  await p.getByText('514911').first().isVisible() && await p.getByText(/IDSOLICITUD pendiente de confirmar en Base SN1/).isVisible() && await p.getByText(/Capturado del buzón de Outlook/).isVisible())
 // novedad -> rpc
 await p.getByRole('button', { name: 'Agregar novedad' }).click(); await p.getByRole('dialog').getByLabel('Novedad').fill('Probando la novedad'); await p.getByRole('dialog').getByRole('button', { name: 'Guardar novedad' }).click()
 await p.getByText('Novedad registrada en el historial.').waitFor()

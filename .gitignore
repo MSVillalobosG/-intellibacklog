@@ -7,4 +7,23 @@ dist/
 exel/
 hproxy-free-proxies-*.txt
 *.log
-supabase/salida-migracion/
+backend/scripts/salida-migracion/
+# Carga local de demostración del conector de Outlook: contiene datos reales de correos
+frontend/.ingesta-local/
+# Datos locales de la CLI de Supabase (supabase link)
+backend/supabase/.temp/
+
+# Conector de Outlook: configuracion local con el token y estado de la vigilancia (no se suben)
+backend/conector-outlook/config-local.cmd
+backend/conector-outlook/estado-vigilancia.json
+backend/conector-outlook/estado-vigilancia.json.tmp
+backend/conector-outlook/vigilancia.log
+backend/conector-outlook/vigilancia.anterior.log
+
+# Entornos y cachés de Python, despliegue de Vercel y compilación
+.venv/
+venv/
+__pycache__/
+*.pyc
+.vercel/
+*.tsbuildinfo

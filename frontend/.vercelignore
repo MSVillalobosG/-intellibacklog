@@ -1,0 +1,9 @@
+# Lo que NO se sube a Vercel al desplegar con la CLI (el build se hace allí; las variables VITE_* se definen en Vercel, no en .env).
+.env
+.env.*
+!.env.example
+node_modules
+dist
+e2e
+.ingesta-local
+*.log

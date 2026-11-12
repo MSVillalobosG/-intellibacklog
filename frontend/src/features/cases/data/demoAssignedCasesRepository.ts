@@ -151,6 +151,18 @@ function diffUpdates(supportCase: SupportCase, updates: CaseManagementUpdate): C
 }
 
 
+/** Database event type that corresponds to a demo change, so the demo history can be classified like the real one. */
+function demoEventType(field: string, isNote: boolean, to: string): string {
+  if (isNote) return 'NOVELTY'
+  if (field === 'currentManagementStatus') return to === 'Cerrada' ? 'CASE_CLOSED' : 'STATUS_CHANGED'
+  if (field === 'escalatedToN3' || field === 'escalatedToN3At') return 'ESCALATED'
+  if (field === 'providerServiceNumber' || field === 'providerName') return 'PROVIDER_ESCALATED'
+  if (field === 'lastProviderResponseAt') return 'PROVIDER_RESPONSE'
+  if (field === 'group' || field === 'description') return 'ROOT_CAUSE_UPDATED'
+  if (field === 'priority') return 'PRIORITY_CHANGED'
+  return 'MANAGEMENT_UPDATED'
+}
+
 /** Applies the analyst's edits and records one history event per changed field. Returns undefined for unknown cases. */
 export function updateCaseOperations(
   caseId: CaseId,
@@ -179,6 +191,7 @@ export function updateCaseOperations(
         id: `${caseId}-${Date.parse(at)}-${index}`,
         at,
         actor,
+        type: demoEventType(change.field, isNote, change.to),
         title: isNote ? 'Novedad de gestión registrada' : `${change.label} actualizado`,
         ...(isNote ? { note: change.to } : { changes: [change] }),
       }
@@ -204,4 +217,58 @@ function withAutomaticDatesPreview(supportCase: SupportCase, updates: CaseManage
   const { lastManagedAt: _drop, ...dates } = withAutomaticDates(supportCase, updates, '1970-01-01').dates ?? {}
   void _drop
   return { ...updates, dates }
+}
+
+
+/** One mail of the local demo load written by the Outlook connector (conector.py --demo-local), same contract as ingest-email. */
+type LocalMail = {
+  message_id?: string; received_at?: string; subject?: string; request_id?: string; order_number?: string; recipient?: string
+  affected_user?: string; phone?: string; location?: string; description?: string; case_subject?: string
+  sn1?: 'coincide' | 'sin_coincidencia' | 'revision' | null
+}
+
+/** Same rules as ingest_assignment_email: no request id or «revision» → no case; without Base SN1 confirmation → pending flag. */
+function fromLocalMail(mail: LocalMail): SupportCase | undefined {
+  const requestId = mail.request_id?.trim()
+  if (!requestId || mail.sn1 === 'revision') return undefined
+  const id = `correo-${requestId}`
+  const at = (mail.received_at ?? nowIso()) as ISODateTime
+  return {
+    id,
+    identifiers: { requestId, orderNumber: mail.order_number || undefined },
+    subject: mail.case_subject || mail.subject || requestId,
+    status: 'Asignado',
+    originalRequest: {
+      emailSubject: mail.subject || undefined, assignedRecipient: mail.recipient || undefined, affectedUser: mail.affected_user || undefined,
+      location: mail.location || undefined, phone: mail.phone || undefined, description: mail.description || undefined,
+    },
+    // Demo: there is one analyst; in Supabase the owner is the mail's «Para» recipient.
+    operations: { owner: currentUser.name },
+    dates: { receivedByN2At: at, lastManagedAt: at },
+    origin: { source: 'outlook', sourceRecordId: mail.message_id, flags: mail.sn1 === 'coincide' ? [] : ['pendiente_validacion_sn1'] },
+    history: [{ id: `${id}-creado`, at, actor: 'Conector de Outlook', type: 'CASE_CREATED', title: 'Caso creado desde el correo de asignación (Outlook)' }],
+  }
+}
+
+let localIngest: Promise<void> | undefined
+
+/**
+ * Adds the cases of the local demo load (dev server only). Loaded once per page; edits are kept in localStorage like any demo case.
+ * A request already present is not added twice.
+ */
+export function loadLocalIngest(): Promise<void> {
+  if (!import.meta.env.DEV) return Promise.resolve()
+  localIngest ??= fetch('/__ingesta-local/correos.json', { cache: 'no-store' })
+    .then((response) => (response.ok ? response.json() : []))
+    .then((rows: unknown) => {
+      if (!Array.isArray(rows)) return
+      const stored = readStored()
+      for (const row of rows as LocalMail[]) {
+        const created = fromLocalMail(row)
+        if (!created || demoAssignedCases.some((c) => c.id === created.id || c.identifiers?.requestId === created.identifiers?.requestId)) continue
+        demoAssignedCases = [...demoAssignedCases, { ...created, ...stored[created.id] }]
+      }
+    })
+    .catch(() => undefined)
+  return localIngest
 }

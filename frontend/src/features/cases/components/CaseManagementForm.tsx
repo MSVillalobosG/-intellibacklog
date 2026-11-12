@@ -2,15 +2,12 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import AccessTimeIcon from '@mui/icons-material/AccessTime'
 import AppsIcon from '@mui/icons-material/Apps'
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined'
-import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined'
 import CheckIcon from '@mui/icons-material/Check'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined'
-import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined'
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined'
 import EditNoteIcon from '@mui/icons-material/EditNote'
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined'
 import GpsFixedIcon from '@mui/icons-material/GpsFixed'
-import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined'
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined'
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined'
 import SearchIcon from '@mui/icons-material/Search'
@@ -19,8 +16,9 @@ import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import { Alert, Autocomplete, Box, Button, CircularProgress, TextField, Typography, type TextFieldProps } from '@mui/material'
 import CollapsibleSection from './CollapsibleSection'
-import IntelliAssistCard from './IntelliAssistCard'
-import { formatDateTime } from '../data/caseDisplay'
+import RecentActivityCard from './RecentActivityCard'
+import { SourceTag, type FieldSource } from './FieldSource'
+import { formatDateTime, minutesLabel } from '../data/caseDisplay'
 import type { CaseCatalogs, RootCauseOption } from '../data/repositoryTypes'
 import type { CasePriority, CaseManagementUpdate, SupportCase } from '../types/SupportCase'
 
@@ -31,6 +29,10 @@ type CaseManagementFormProps = {
   loadRootCauses: () => Promise<RootCauseOption[]>
   /** Confirmation shown after a successful save; must start with "Cambios guardados". */
   savedMessage?: string
+  /** Opens the Historial tab of the case sheet. */
+  onOpenHistory?: () => void
+  /** Reports whether the form has edits that were not saved (the page asks before leaving). */
+  onDirtyChange?: (dirty: boolean) => void
   /** Discards unsaved edits and leaves the form (the page navigates back to the inbox). */
   onCancel: () => void
   /** Extra read-only sections rendered at the end of the main column. */
@@ -92,11 +94,14 @@ function optionalText(value: string): string | undefined {
 }
 
 /** Closed cases keep their last status chip visible but it can no longer be selected from here. */
-function CaseManagementForm({ supportCase, onSave, onCancel, children, catalogs, loadRootCauses, savedMessage = 'Cambios guardados en este navegador (demostración); no se enviaron a un servidor.' }: CaseManagementFormProps) {
+function CaseManagementForm({ supportCase, onSave, onCancel, onDirtyChange, onOpenHistory, children, catalogs, loadRootCauses, savedMessage = 'Cambios guardados en este navegador (demostración); no se enviaron a un servidor.' }: CaseManagementFormProps) {
   const [values, setValues] = useState(() => getInitialValues(supportCase))
   const [errors, setErrors] = useState<FormErrors>({})
   const [feedback, setFeedback] = useState<string | null>(null)
   const saving = useRef(false)
+  const [initialValues] = useState(values)
+  const dirty = JSON.stringify(values) !== JSON.stringify(initialValues)
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
   const [isSaving, setIsSaving] = useState(false)
   const [justSaved, setJustSaved] = useState(false)
   const [rootCauses, setRootCauses] = useState<RootCauseOption[]>([])
@@ -187,11 +192,12 @@ function CaseManagementForm({ supportCase, onSave, onCancel, children, catalogs,
   return (
     <Box component="form" id={formId} onSubmit={handleSubmit} noValidate className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,72fr)_minmax(320px,28fr)]">
       <Box className="min-w-0 space-y-4">
-        <CollapsibleSection title="Gestión del caso" subtitle="Actualiza el estado y la clasificación. Las novedades y los escalamientos se registran con las acciones rápidas." icon={<EditNoteIcon />} collapsible={false}>
+        <CollapsibleSection title="B · Gestión y seguimiento N2" subtitle="Actualiza el estado y la clasificación. Las novedades y los escalamientos se registran con las acciones rápidas." icon={<EditNoteIcon />} collapsible={false}>
           <Box className="space-y-4">
-            <OptionGroup label="Estado de gestión" fill="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] items-center gap-2">
+            <OptionGroup label="Estado actual de gestión" source="analista" fill="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] items-center gap-2">
               {currentIsClosing && <ChoiceChip selected onClick={() => undefined} icon={statusIcon(values.currentManagementStatus)}>{values.currentManagementStatus}</ChoiceChip>}
-              {statusOptions.filter((option) => !option.isClosing).map((option) => (
+              {values.currentManagementStatus === PROVIDER_STATUS && <ChoiceChip selected onClick={() => undefined} icon={statusIcon(PROVIDER_STATUS)}>{PROVIDER_STATUS}</ChoiceChip>}
+              {statusOptions.filter((option) => !option.isClosing && option.name !== PROVIDER_STATUS).map((option) => (
                 <ChoiceChip key={option.name} selected={values.currentManagementStatus === option.name} onClick={() => updateField('currentManagementStatus', option.name)} icon={statusIcon(option.name)}>{option.name}</ChoiceChip>
               ))}
               {values.currentManagementStatus && !currentIsClosing && !statusOptions.some((s) => s.name === values.currentManagementStatus) && (
@@ -200,12 +206,12 @@ function CaseManagementForm({ supportCase, onSave, onCancel, children, catalogs,
             </OptionGroup>
 
             <Box className="grid grid-cols-1 gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
-              <OptionGroup label="Prioridad (opcional)" fill="grid grid-cols-3 gap-2">
+              <OptionGroup label="Prioridad (opcional)" source="analista" fill="grid grid-cols-3 gap-2">
                 {(['Baja', 'Media', 'Alta'] as const).map((option) => (
                   <SquareChoice key={option} selected={values.priority === option} onClick={() => updateField('priority', values.priority === option ? '' : option)}><PriorityDot priority={option} />{option}</SquareChoice>
                 ))}
               </OptionGroup>
-              <OptionGroup label="Tipo de error" fill="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-2">
+              <OptionGroup label="Tipo de error" source="analista" fill="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-2">
                 {errorTypeOptions.map((option) => (
                   <ErrorTile key={option} selected={values.errorType === option} onClick={() => updateField('errorType', values.errorType === option ? '' : option)} label={option} />
                 ))}
@@ -214,27 +220,61 @@ function CaseManagementForm({ supportCase, onSave, onCancel, children, catalogs,
             </Box>
 
             <Box className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <LabeledInput label="Ticket del proveedor (Helpdesk proveedor)" placeholder="Obligatorio para escalar al proveedor" value={values.providerTicket} onChange={(e) => updateField('providerTicket', e.target.value)} />
-              <ReadOnly label="Proveedor (según la aplicación)">{supportCase.operations?.providerName ?? 'Sin escalar al proveedor'}</ReadOnly>
-              <ReadOnly label="Escalado a N3">{n3 ? `Sí · ${formatDateTime(supportCase.dates?.escalatedToN3At)}` : 'No'}</ReadOnly>
+              <LabeledInput source="analista" label="Ticket del proveedor (Helpdesk proveedor)" placeholder="Obligatorio para escalar al proveedor" value={values.providerTicket} onChange={(e) => updateField('providerTicket', e.target.value)} />
+              <ReadOnly source="catalogo" label="Proveedor (según la aplicación)">{supportCase.operations?.providerName ?? 'Sin escalar al proveedor'}</ReadOnly>
+              <ReadOnly source="helpeople" label="Estado del caso (ESTADO CASO, de Helpeople)">{helpeopleStatus ?? 'Sin importar todavía'}</ReadOnly>
+              <ReadOnly source="calculado" label="Fecha de última gestión (automática)">{formatDateTime(supportCase.dates?.lastManagedAt)}</ReadOnly>
+              <ReadOnly source="calculado" label="Fecha de última respuesta del proveedor">{formatDateTime(supportCase.dates?.lastProviderResponseAt)}</ReadOnly>
             </Box>
-            <ReadOnly label="Estado en Helpeople (lo importa el sistema)">{helpeopleStatus ?? 'Sin importar todavía'}</ReadOnly>
+            <ReadOnly source="analista" label="Última observación registrada">{supportCase.operations?.observations ?? 'Sin observaciones'}</ReadOnly>
+            <Typography className="text-xs text-slate-500">
+              Las observaciones se registran solo con «Agregar novedad» y se acumulan en la pestaña Historial: nunca reemplazan a las anteriores.
+            </Typography>
           </Box>
         </CollapsibleSection>
 
-        <CollapsibleSection title="Resultado y causa raíz" subtitle="Datos que se exigen al cerrar el caso. También puedes completarlos con «Cerrar caso»." icon={<GpsFixedIcon />}>
+        <CollapsibleSection title="C · Impacto y escalamiento" subtitle="Afectación al cliente, indisponibilidad y escalamiento a N3." icon={<TrendingUpIcon />}>
           <Box className="space-y-4">
-            <Box className="grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <Box className="grid grid-cols-1 items-end gap-4 md:grid-cols-2">
               <TriStateButtons label="¿Afectó al cliente?" value={values.customerAffected} onChange={(v) => updateField('customerAffected', v)} />
-              <TriStateButtons label="¿Resuelto en primera entrega?" value={values.resolvedOnFirstDelivery} onChange={(v) => updateField('resolvedOnFirstDelivery', v)} />
               <TriStateButtons label="¿Causó indisponibilidad?" value={values.causedOutage} onChange={(v) => updateField('causedOutage', v)} />
+            </Box>
+            <LabeledInput
+              source="analista" label="Minutos de indisponibilidad" placeholder={values.causedOutage === 'yes' ? 'Ej. 60' : 'Se habilita si causó indisponibilidad'} type="number"
+              disabled={values.causedOutage !== 'yes'} slotProps={{ htmlInput: { min: 0, step: 'any' } }} value={values.outageMinutes}
+              onChange={(e) => updateField('outageMinutes', e.target.value)} error={Boolean(errors.outageMinutes)} helperText={errors.outageMinutes}
+            />
+            <Box className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <ReadOnly source="calculado" label="¿Se escaló a N3?">{n3 ? 'Sí' : 'No'}</ReadOnly>
+              {n3 && <ReadOnly source="calculado" label="Fecha en que se escaló a SN3">{formatDateTime(supportCase.dates?.escalatedToN3At)}</ReadOnly>}
+            </Box>
+            <Typography className="text-xs text-slate-500">
+              El escalamiento a N3 se registra con la acción «Escalar a N3» (fija la fecha y queda en el historial). Cambiar un indicador no borra fechas anteriores.
+            </Typography>
+          </Box>
+        </CollapsibleSection>
+
+        <CollapsibleSection title="D · Tiempos y solución" subtitle="Las fechas y el tiempo de solución los calcula el sistema; el resultado lo indicas tú." icon={<AccessTimeIcon />}>
+          <Box className="space-y-4">
+            <Box className="@container">
+              <Box className="grid grid-cols-1 gap-3 @[34rem]:grid-cols-2 @[60rem]:grid-cols-4">
+                <ReadOnly source="calculado" label="Primera respuesta por SN2">{formatDateTime(supportCase.dates?.firstResponseByN2At)}</ReadOnly>
+                <ReadOnly source="calculado" label="Fecha de cierre">{formatDateTime(supportCase.dates?.closedAt)}</ReadOnly>
+                <ReadOnly source="calculado" label="Tiempo de solución">{supportCase.results?.solutionMinutes === undefined ? 'Pendiente de información' : minutesLabel(supportCase.results.solutionMinutes)}</ReadOnly>
+              </Box>
+            </Box>
+            <Box className="grid grid-cols-1 items-end gap-4 md:grid-cols-2">
+              <TriStateButtons label="¿Resultó en primera entrega?" value={values.resolvedOnFirstDelivery} onChange={(v) => updateField('resolvedOnFirstDelivery', v)} />
               <TriStateButtons label="¿Se realizó corrección?" value={values.correctionApplied} onChange={(v) => updateField('correctionApplied', v)} />
             </Box>
-            {values.causedOutage === 'yes' && (
-              <LabeledInput label="Minutos de indisponibilidad" placeholder="Ej. 60" type="number" slotProps={{ htmlInput: { min: 0, step: 'any' } }} value={values.outageMinutes} onChange={(e) => updateField('outageMinutes', e.target.value)} error={Boolean(errors.outageMinutes)} helperText={errors.outageMinutes} className="md:max-w-xs" />
-            )}
+            <Typography className="text-xs text-slate-500">Si una fecha llegó solo con día (sin hora) se muestra así: no se le inventa una hora. Zona horaria: Bogotá.</Typography>
+          </Box>
+        </CollapsibleSection>
+
+        <CollapsibleSection title="E · Clasificación de causa raíz" subtitle="Se exige al cerrar el caso. También puedes completarla con «Cerrar caso»." icon={<GpsFixedIcon />}>
+          <Box className="space-y-4">
             <Box className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_220px]">
-              <Field label="Causa raíz (del catálogo de la aplicación)">
+              <Field source="analista" label="Causa raíz (del catálogo de la aplicación)">
                 <Autocomplete
                   size="small" options={rootCauses} value={selectedCause} onChange={(_, option) => updateField('rootCauseId', option?.id ?? '')}
                   groupBy={(option) => option.group} getOptionLabel={(option) => `${option.code} · ${option.label}`} isOptionEqualToValue={(a, b) => a.id === b.id}
@@ -242,10 +282,15 @@ function CaseManagementForm({ supportCase, onSave, onCancel, children, catalogs,
                   renderInput={(params) => <TextField {...params} sx={fieldSx} placeholder="Busca por código o texto" error={Boolean(rootCauseError)} helperText={rootCauseError ?? undefined} slotProps={{ ...params.slotProps, htmlInput: { ...(params.slotProps?.htmlInput as object), 'aria-label': 'Causa raíz' } }} />}
                 />
               </Field>
-              <ReadOnly label="Grupo de causa raíz (automático)">{selectedCause?.group ?? supportCase.rootCause?.group ?? 'Se completa al elegir la causa'}</ReadOnly>
+              <ReadOnly source="catalogo" label="Grupo de causa raíz (automático)">{selectedCause?.group ?? supportCase.rootCause?.group ?? 'Se completa al elegir la causa'}</ReadOnly>
             </Box>
             {!selectedCause && supportCase.rootCause?.description && (
-              <Typography className="text-xs text-slate-600">Causa registrada sin enlazar al catálogo: «{supportCase.rootCause.description}». Elige la del catálogo para corregirla.</Typography>
+              <Typography className="text-xs text-slate-600">Clasificación histórica pendiente de normalización (se conserva tal cual): «{supportCase.rootCause.group ? `${supportCase.rootCause.group} · ` : ''}{supportCase.rootCause.description}». Elige la causa del catálogo para normalizarla.</Typography>
+            )}
+            {!selectedCause && !supportCase.rootCause?.description && (
+              <Typography className="text-xs text-slate-600">
+                Clasificación pendiente.{rootCauses.length === 0 && !rootCauseError ? ' El catálogo vigente no tiene causas para la aplicación de este caso; solicita al administrador que la agregue. No se guardan valores libres.' : ''}
+              </Typography>
             )}
           </Box>
         </CollapsibleSection>
@@ -254,43 +299,8 @@ function CaseManagementForm({ supportCase, onSave, onCancel, children, catalogs,
       </Box>
 
       <Box component="aside" className="min-w-0 space-y-4">
-        <Box className="rounded-xl border border-line bg-white p-4 shadow-card">
-          <Typography component="h3" className="mb-3 flex items-center gap-2 border-b border-slate-100 pb-3 text-[17px] font-bold text-brand-dark"><DescriptionOutlinedIcon className="text-brand" />Resumen de gestión</Typography>
-          <Box component="dl" className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-4 gap-y-3 text-[13px]">
-            <SummaryRow label="Número de solicitud">{supportCase.identifiers?.requestId ?? 'No disponible'}</SummaryRow>
-            <SummaryRow label="Aplicación">{supportCase.application ?? 'No disponible'}</SummaryRow>
-            <SummaryRow label="Estado de gestión">{values.currentManagementStatus ? <StatePill>{values.currentManagementStatus}</StatePill> : 'Sin registrar'}</SummaryRow>
-            <SummaryRow label="Estado en Helpeople">{helpeopleStatus || 'Sin registrar'}</SummaryRow>
-            <SummaryRow label="Prioridad">{toPriority(values.priority) ? <span className="inline-flex items-center gap-1.5"><PriorityDot priority={toPriority(values.priority)!} />{values.priority}</span> : 'Sin registrar'}</SummaryRow>
-            <SummaryRow label="Usuario afectado">{supportCase.originalRequest?.affectedUser ?? 'No disponible'}</SummaryRow>
-            <SummaryRow label="Dueño del caso">{supportCase.operations?.owner ?? 'Sin asignar'}</SummaryRow>
-            <SummaryRow label="Fecha de última gestión"><span className="inline-flex items-center gap-1.5"><CalendarMonthOutlinedIcon sx={{ fontSize: 16 }} className="text-brand" />{formatDateTime(supportCase.dates?.lastManagedAt)}</span></SummaryRow>
-            {supportCase.dates?.dueDate && <SummaryRow label="Fecha de vencimiento">{formatDateTime(supportCase.dates.dueDate)}</SummaryRow>}
-          </Box>
-          <Box className="mt-4 flex gap-3 rounded-lg bg-tint p-3">
-            <LightbulbOutlinedIcon className="text-brand" />
-            <Box>
-              <Typography className="text-[13px] font-bold text-brand-dark">Siguiente paso</Typography>
-              <Typography className="text-xs text-slate-600">{nextStep(values.currentManagementStatus, helpeopleStatus ?? '')}</Typography>
-            </Box>
-          </Box>
-        </Box>
+        <RecentActivityCard history={supportCase.history} onOpenHistory={() => onOpenHistory?.()} />
 
-        <IntelliAssistCard />
-
-        <CollapsibleSection title="Fechas y tiempos (calculados)" subtitle="Los fija el sistema; no se editan." icon={<CalendarMonthOutlinedIcon />}>
-          <Box className="@container">
-            <Box className="grid grid-cols-1 gap-3 @[34rem]:grid-cols-2 @[60rem]:grid-cols-4">
-              <ReadOnly label="Recepción por SN2">{formatDateTime(supportCase.dates?.receivedByN2At)}</ReadOnly>
-              <ReadOnly label="Primera respuesta por SN2">{formatDateTime(supportCase.dates?.firstResponseByN2At)}</ReadOnly>
-              <ReadOnly label="Última gestión">{formatDateTime(supportCase.dates?.lastManagedAt)}</ReadOnly>
-              <ReadOnly label="Última respuesta del proveedor">{formatDateTime(supportCase.dates?.lastProviderResponseAt)}</ReadOnly>
-              <ReadOnly label="Escalado a N3">{formatDateTime(supportCase.dates?.escalatedToN3At)}</ReadOnly>
-              <ReadOnly label="Cierre">{formatDateTime(supportCase.dates?.closedAt)}</ReadOnly>
-              <ReadOnly label="Tiempo de solución">{supportCase.results?.solutionMinutes === undefined ? 'No disponible' : `${supportCase.results.solutionMinutes} min`}</ReadOnly>
-            </Box>
-          </Box>
-        </CollapsibleSection>
       </Box>
 
       <Box className="sticky bottom-0 z-10 -mx-4 space-y-2 border-t border-line bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(30,64,175,0.06)] sm:-mx-8 sm:px-8 xl:col-span-2">
@@ -306,42 +316,35 @@ function CaseManagementForm({ supportCase, onSave, onCancel, children, catalogs,
 }
 
 /** Value the user cannot edit: shown as text, not as a disabled input. */
-function ReadOnly({ label, children }: { label: string; children: ReactNode }) {
+function ReadOnly({ label, children, source }: { label: string; children: ReactNode; source?: FieldSource }) {
   return (
     <Box>
-      <Typography component="p" className="mb-1.5 text-[13px] font-medium text-slate-600">{label}</Typography>
+      <Typography component="p" className="mb-1.5 text-[13px] font-medium text-slate-600">{label}{source && <SourceTag source={source} />}</Typography>
       <Typography component="p" className="m-0 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">{children}</Typography>
     </Box>
   )
 }
 
-/** Orientation only; it never changes case data. Based on the selected statuses. */
-function nextStep(managementStatus: string, caseStatus: string): string {
-  const text = managementStatus.toLocaleLowerCase()
-  if (caseStatus === 'Cerrada' || text === 'cerrada') return 'Verifica que el resultado y la causa raíz estén registrados antes de dar por terminada la gestión.'
-  if (text.includes('pendiente')) return 'Haz seguimiento a la respuesta pendiente y registra la novedad cuando llegue.'
-  if (text.includes('escalado')) return 'Haz seguimiento al escalamiento y registra la respuesta recibida.'
-  if (!managementStatus) return 'Selecciona el estado de gestión y registra la novedad del caso.'
-  return 'Registra el avance realizado y actualiza el estado según corresponda.'
-}
+/** Reached only with «Escalar al proveedor» (it needs the ticket); closing only with «Cerrar caso». */
+const PROVIDER_STATUS = 'Escalado Al Proveedor'
 
 const fieldSx = { '& .MuiOutlinedInput-root, &.MuiOutlinedInput-root': { borderRadius: '8px', backgroundColor: '#fff', fontSize: 14 } }
 const buttonSx = { textTransform: 'none', fontWeight: 600, borderRadius: '8px', minWidth: 120, height: 40 } as const
 
 /** Small label above the control, as in the reference design. */
-function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+function Field({ label, children, className, source }: { label: string; children: ReactNode; className?: string; source?: FieldSource }) {
   return (
     <Box className={className}>
-      <Typography component="p" className="mb-1.5 text-[13px] font-medium text-slate-600">{label}</Typography>
+      <Typography component="p" className="mb-1.5 text-[13px] font-medium text-slate-600">{label}{source && <SourceTag source={source} />}</Typography>
       {children}
     </Box>
   )
 }
 
-function LabeledInput({ label, className, ...props }: TextFieldProps & { label: string }) {
+function LabeledInput({ label, className, source, ...props }: TextFieldProps & { label: string; source?: FieldSource }) {
   const { slotProps, ...rest } = props
   return (
-    <Field label={label} className={className}>
+    <Field label={label} className={className} source={source}>
       <TextField size="small" fullWidth sx={fieldSx} {...rest} slotProps={{ ...slotProps, htmlInput: { 'aria-label': label, ...(slotProps?.htmlInput as object) } }} />
     </Field>
   )
@@ -370,24 +373,11 @@ function PriorityDot({ priority }: { priority: CasePriority }) {
   return <span aria-hidden className={`inline-block h-2.5 w-2.5 rounded-full ${priorityColors[priority]}`} />
 }
 
-function StatePill({ children }: { children: ReactNode }) {
-  return <span className="inline-block rounded-full border border-brand bg-tint px-3 py-0.5 text-xs font-semibold text-brand">{children}</span>
-}
-
-function SummaryRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <>
-      <Typography component="dt" className="text-[13px] text-slate-500">{label}</Typography>
-      <Typography component="dd" className="m-0 break-words text-[13px] font-medium text-slate-900">{children}</Typography>
-    </>
-  )
-}
-
-function OptionGroup({ label, required, error, fill = 'flex flex-wrap items-center gap-2', children }: { label: string; required?: boolean; error?: string; fill?: string; children: ReactNode }) {
+function OptionGroup({ label, required, error, source, fill = 'flex flex-wrap items-center gap-2', children }: { label: string; required?: boolean; error?: string; source?: FieldSource; fill?: string; children: ReactNode }) {
   return (
     <Box role="group" aria-label={label}>
       <Typography component="p" className="mb-2 text-[13px] font-semibold text-slate-800">
-        {label}{required && <span className="text-red-600"> *</span>}
+        {label}{required && <span className="text-red-600"> *</span>}{source && <SourceTag source={source} />}
       </Typography>
       <Box className={fill}>{children}</Box>
       {error && <Typography component="p" className="mt-1 text-xs text-red-600">{error}</Typography>}
@@ -440,11 +430,11 @@ function ErrorTile({ selected, onClick, label }: { selected: boolean; onClick: (
   )
 }
 
-function TriStateButtons({ label, value, onChange }: { label: string; value: TriState; onChange: (value: TriState) => void }) {
+function TriStateButtons({ label, value, onChange, source = 'analista' }: { label: string; value: TriState; onChange: (value: TriState) => void; source?: FieldSource }) {
   const options: [TriState, string][] = [['yes', 'Sí'], ['no', 'No'], ['unknown', 'Sin registrar']]
   return (
     <Box role="group" aria-label={label} className="min-w-0">
-      <Typography component="p" className="mb-1.5 text-[13px] font-medium text-slate-600">{label}</Typography>
+      <Typography component="p" className="mb-1.5 text-[13px] font-medium text-slate-600">{label}<SourceTag source={source} /></Typography>
       <Box className="grid grid-cols-[1fr_1fr_1.7fr] gap-1.5">
         {options.map(([option, text]) => (
           <button

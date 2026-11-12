@@ -1,5 +1,6 @@
 import {
   getAssignedCases as getDemoAssignedCases,
+  loadLocalIngest,
   updateCaseOperations as updateDemoCaseOperations,
 } from './demoAssignedCasesRepository'
 import { currentUser } from './currentAnalyst'
@@ -10,7 +11,7 @@ import { dueSemaphore, missingForClosure } from './caseRules'
 import { managementStatusOf, sortValue } from './caseDisplay'
 import { caseViews, getView, matchesView } from './caseViews'
 import type { CaseHistoryEvent, ISODateTime, SupportCase } from '../types/SupportCase'
-import { type ActivityItem, type CaseAction, type CaseQuery, type CasesRepository } from './repositoryTypes'
+import { type ActivityItem, type CaseAction, type CaseQuery, type CasesRepository, type IndicatorCase } from './repositoryTypes'
 
 const withDue = (c: SupportCase): SupportCase => ({
   ...c, dueStatus: dueSemaphore(c.dates?.dueDate, new Date(), c.status === 'Cerrado' || c.status === 'Anulado'),
@@ -30,6 +31,7 @@ const dayOf = (iso: string) => new Date(Date.parse(iso) - 5 * 3_600_000).toISOSt
 /** Demo adapter: in-memory records persisted in this browser's localStorage (not a real database). */
 const demoCasesRepository: CasesRepository = {
   async getCases() {
+    await loadLocalIngest()
     return getDemoAssignedCases().map((supportCase) => ({ ...supportCase, history: supportCase.history ?? [] }))
   },
 
@@ -50,7 +52,10 @@ const demoCasesRepository: CasesRepository = {
       && (!query.status || managementStatusOf(c) === query.status)
       && (!query.priority || c.operations?.priority === query.priority)
       && (!query.application || c.application === query.application)
-      && (!query.due || c.dueStatus === query.due))
+      && (!query.due || c.dueStatus === query.due)
+      && (!query.provider || c.operations?.providerName === query.provider)
+      && (query.follow !== 'n3' || c.operations?.escalatedToN3 === true)
+      && (query.follow !== 'stale' || query.staleDays === undefined || !c.dates?.lastManagedAt || Date.parse(c.dates.lastManagedAt) < Date.now() - query.staleDays * 86_400_000))
     const factor = query.sort.direction === 'asc' ? 1 : -1
     matching.sort((a, b) => {
       const left = sortValue(a, query.sort.key)
@@ -67,11 +72,30 @@ const demoCasesRepository: CasesRepository = {
       views: Object.fromEntries(caseViews.map((view) => [view.id, cases.filter((c) => matchesView(view, c)).length])) as Record<(typeof caseViews)[number]['id'], number>,
       overdue: cases.filter((c) => c.dueStatus === 'vencido').length,
       dueSoon: cases.filter((c) => c.dueStatus === 'hoy' || c.dueStatus === 'dos_dias').length,
+      withDueDate: cases.filter((c) => c.dueStatus !== undefined && c.dueStatus !== 'sin_fecha').length,
     }
   },
 
   async getApplications() {
     return [...new Set((await this.getCases('mine')).flatMap((c) => (c.application ? [c.application] : [])))].sort()
+  },
+
+  async getProviders() {
+    return [...new Set((await this.getCases('mine')).flatMap((c) => (c.operations?.providerName ? [c.operations.providerName] : [])))].sort()
+  },
+
+  /** Demo value: the same default as the database parameter days_without_management. */
+  async getStaleDays() {
+    return 5
+  },
+
+  async getIndicatorSource() {
+    return (await this.getCases('mine')).map((c): IndicatorCase => ({
+      status: c.status, application: c.application, errorType: c.operations?.errorType, rootCauseGroup: c.rootCause?.group,
+      customerAffected: c.operations?.customerAffected, causedOutage: c.results?.causedOutage, escalatedToN3: c.operations?.escalatedToN3,
+      solutionMinutes: c.results?.solutionMinutes, resolvedOnFirstDelivery: c.results?.resolvedOnFirstDelivery,
+      receivedAt: c.dates?.receivedByN2At, firstResponseAt: c.dates?.firstResponseByN2At,
+    }))
   },
 
   async queryActivity(query) {
@@ -95,10 +119,12 @@ const demoCasesRepository: CasesRepository = {
     const actor = currentUser.name
     switch (action.type) {
       case 'note': return updateDemoCaseOperations(caseId, { operations: { observations: action.text } }, actor)
-      case 'status': return updateDemoCaseOperations(caseId, { operations: { currentManagementStatus: action.status } }, actor)
       case 'provider_escalation':
-        return updateDemoCaseOperations(caseId, { identifiers: { providerServiceNumber: action.ticket }, operations: { currentManagementStatus: 'Escalado Al Proveedor' } }, actor)
-      case 'provider_response': return updateDemoCaseOperations(caseId, { dates: { lastProviderResponseAt: now } }, actor)
+        return updateDemoCaseOperations(caseId, {
+          identifiers: { providerServiceNumber: action.ticket },
+          operations: { currentManagementStatus: 'Escalado Al Proveedor', ...(action.info ? { observations: `Escalamiento al proveedor: ${action.info}` } : {}) },
+        }, actor)
+      case 'provider_response': return updateDemoCaseOperations(caseId, { dates: { lastProviderResponseAt: now }, operations: { observations: `Respuesta del proveedor: ${action.text}` } }, actor)
       case 'n3': return updateDemoCaseOperations(caseId, { operations: { escalatedToN3: true }, dates: { escalatedToN3At: now } }, actor)
       case 'reopen':
       case 'void':

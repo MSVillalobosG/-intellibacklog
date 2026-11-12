@@ -5,7 +5,6 @@ import { Link, useLocation } from 'react-router-dom'
 import type { SupportCase } from '../types/SupportCase'
 import { PriorityBadge, StatusBadge } from './CaseBadges'
 import { formatDay, managementStatusOf } from '../data/caseDisplay'
-import IntelliAssistCard from './IntelliAssistCard'
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -16,12 +15,12 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   )
 }
 
-/** Read-only context of the selected case; editing happens in the management screen. */
+/** Read-only context of the selected case; editing happens in the management screen. The footer with «Abrir gestión del caso» never scrolls away. */
 function CaseContextPanel({ supportCase, onClose }: { supportCase: SupportCase; onClose: () => void }) {
   const location = useLocation()
   const lastEvent = supportCase.history?.[supportCase.history.length - 1]
   return (
-    <Box className="flex h-full flex-col bg-white">
+    <Box className="flex h-full min-h-0 flex-1 flex-col bg-white">
       <Box className="flex items-start justify-between gap-3 border-b border-line p-4">
         <Box className="min-w-0">
           <Typography component="p" className="text-xs font-semibold uppercase tracking-wide text-muted">Detalle del caso</Typography>
@@ -31,8 +30,8 @@ function CaseContextPanel({ supportCase, onClose }: { supportCase: SupportCase; 
           <IconButton size="small" onClick={onClose} aria-label="Cerrar panel de detalle"><CloseIcon /></IconButton>
         </Tooltip>
       </Box>
-      <Box className="flex-1 space-y-4 overflow-y-auto p-4">
-        <Typography component="p" className="text-[15px] font-semibold leading-snug text-ink">{supportCase.subject ?? 'Sin asunto'}</Typography>
+      <Box className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <Typography component="p" title={supportCase.subject} className="line-clamp-4 text-[15px] font-semibold leading-snug text-ink">{supportCase.subject ?? 'Sin asunto'}</Typography>
         <Box component="dl" className="m-0 divide-y divide-line">
           <Row label="Aplicación">{supportCase.application ?? '—'}</Row>
           <Row label="Usuario afectado">{supportCase.originalRequest?.affectedUser ?? '—'}</Row>
@@ -49,9 +48,8 @@ function CaseContextPanel({ supportCase, onClose }: { supportCase: SupportCase; 
             <p className="m-0 mt-1">{lastEvent ? `${lastEvent.title} · ${lastEvent.actor}` : 'Sin eventos registrados todavía.'}</p>
           </Box>
         )}
-        <IntelliAssistCard />
       </Box>
-      <Box className="border-t border-line p-4">
+      <Box className="shrink-0 border-t border-line p-4">
         <Button component={Link} to={`/cases/${supportCase.id}${location.search}`} variant="contained" fullWidth startIcon={<OpenInNewIcon />}>
           Abrir gestión del caso
         </Button>

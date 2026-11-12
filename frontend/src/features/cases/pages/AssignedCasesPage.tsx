@@ -3,16 +3,17 @@ import { useSearchParams } from 'react-router-dom'
 import { Alert, Box, Button, Chip, CircularProgress, Drawer, Paper, Typography, useMediaQuery } from '@mui/material'
 import ExportButton from '../../export/ExportButton'
 import ReassignDialog from '../../leader/ReassignDialog'
-import AssignedCasesFilters from '../components/AssignedCasesFilters'
+import AssignedCasesFilters, { type FilterKey } from '../components/AssignedCasesFilters'
 import AssignedCasesTable from '../components/AssignedCasesTable'
 import CaseContextPanel from '../components/CaseContextPanel'
 import CaseKpis from '../components/CaseKpis'
 import type { SortKey, SortState } from '../data/caseDisplay'
-import { getView, parseView } from '../data/caseViews'
+import { getView, parseView, viewCategories, viewFollowOptions } from '../data/caseViews'
 import type { CaseQuery } from '../data/repositoryTypes'
 import { useAuth } from '../../auth/authContext'
 import { casesRepository } from '../data/casesRepository'
 import { useAsyncData } from '../../../lib/useAsyncData'
+import { useAutoRefresh } from '../../../lib/useAutoRefresh'
 
 const PANEL_WIDTH = 340
 const PRIORITIES = ['Alta', 'Media', 'Baja']
@@ -37,6 +38,15 @@ function AssignedCasesPage() {
   const application = searchParams.get('application') ?? ''
   const dueParam = searchParams.get('due') ?? ''
   const due = (DUE_VALUES.includes(dueParam) ? dueParam : '') as CaseQuery['due']
+  const fetchStaleDays = useCallback(() => casesRepository.getStaleDays(), [])
+  const { data: staleDays } = useAsyncData(fetchStaleDays)
+  const provider = searchParams.get('provider') ?? ''
+  // «Sin gestión reciente» depends on the parameter days_without_management: without it the option is not offered.
+  const followOptions = viewFollowOptions[view.id]
+    .filter((option) => option.value !== 'stale' || staleDays !== undefined)
+    .map((option) => option.value === 'stale' ? { ...option, label: `Sin gestión reciente (${staleDays}+ días)` } : option)
+  const followParam = searchParams.get('follow') ?? ''
+  const follow = (followOptions.some((option) => option.value === followParam) ? followParam : '') as CaseQuery['follow']
   const activeId = searchParams.get('case') ?? undefined
 
   // The text box keeps its own value and updates the URL (and the query) after a short pause.
@@ -54,8 +64,8 @@ function AssignedCasesPage() {
   }, [searchText, search, searchParams, setSearchParams])
 
   const query = useMemo<CaseQuery>(
-    () => ({ scope, view: view.id, search, status, priority, application, due, sort, page, pageSize: rowsPerPage }),
-    [scope, view.id, search, status, priority, application, due, sort, page, rowsPerPage],
+    () => ({ scope, view: view.id, search, status, priority, application, due, provider, follow, staleDays, sort, page, pageSize: rowsPerPage }),
+    [scope, view.id, search, status, priority, application, due, provider, follow, staleDays, sort, page, rowsPerPage],
   )
   const fetchPage = useCallback(() => casesRepository.queryCases(query), [query])
   const { data: result, loading, error: loadError, reload } = useAsyncData(fetchPage)
@@ -65,12 +75,15 @@ function AssignedCasesPage() {
   const { data: catalogs } = useAsyncData(fetchCatalogs)
   const fetchApplications = useCallback(() => casesRepository.getApplications(), [])
   const { data: applications } = useAsyncData(fetchApplications)
+  const fetchProviders = useCallback(() => casesRepository.getProviders(), [])
+  const { data: providers } = useAsyncData(fetchProviders)
 
   const pageCases = result?.rows ?? []
   const total = result?.total ?? 0
-  const statuses = (catalogs?.managementStatuses ?? []).map((option) => option.name)
+  // Each inbox only offers the management statuses of its own category (pending, escalated, closed…).
+  const statuses = (catalogs?.managementStatuses ?? []).filter((option) => viewCategories[view.id].includes(option.category)).map((option) => option.name)
   const activeCase = activeId ? pageCases.find((c) => c.id === activeId) : undefined
-  const hasFilters = Boolean(search || status || priority || application || due)
+  const hasFilters = Boolean(search || status || priority || application || due || provider || follow)
 
   function setParam(key: string, value: string) {
     const next = new URLSearchParams(searchParams)
@@ -79,7 +92,7 @@ function AssignedCasesPage() {
     setSearchParams(next, { replace: true })
   }
 
-  function updateFilter(key: string, value: string) {
+  function updateFilter(key: FilterKey, value: string) {
     if (key === 'q') {
       setSearchText(value)
       return
@@ -110,6 +123,9 @@ function AssignedCasesPage() {
     reloadSummary(true)
   }
 
+  // Los casos llegan solos desde Outlook: la lista y los indicadores se actualizan en segundo plano, sin recargar la página.
+  useAutoRefresh(() => { reload(true); reloadSummary(true) }, AUTO_REFRESH_MS)
+
   const closePanel = () => setParam('case', '')
   const panel = activeCase && <CaseContextPanel supportCase={activeCase} onClose={closePanel} />
 
@@ -127,8 +143,9 @@ function AssignedCasesPage() {
 
         <Paper variant="outlined" className="space-y-3 rounded-xl p-4 shadow-card">
           <AssignedCasesFilters
-            search={searchText} status={status} priority={priority} application={application} due={due}
-            statuses={statuses} priorities={PRIORITIES} applications={applications ?? []}
+            search={searchText} status={status} priority={priority} application={application} due={due} provider={provider} follow={follow}
+            statuses={statuses} priorities={PRIORITIES} applications={applications ?? []} providers={providers ?? []}
+            followOptions={followOptions} showDue={view.id !== 'cerrados'}
             hasFilters={hasFilters}
             onChange={updateFilter}
             onClear={clearFilters}
@@ -155,6 +172,7 @@ function AssignedCasesPage() {
           <Alert severity="error" action={<Button color="inherit" size="small" onClick={refresh}>Reintentar</Button>}>{loadError}</Alert>
         ) : total > 0 ? (
           <AssignedCasesTable
+            view={view.id}
             cases={pageCases}
             total={total}
             page={page}
@@ -185,7 +203,7 @@ function AssignedCasesPage() {
 
       {wideScreen ? (
         activeCase && (
-          <Box component="aside" aria-label="Detalle del caso seleccionado" className="sticky top-24 hidden max-h-[calc(100vh-7rem)] shrink-0 overflow-hidden rounded-xl border border-line shadow-card xl:block" sx={{ width: PANEL_WIDTH }}>
+          <Box component="aside" aria-label="Detalle del caso seleccionado" className="sticky top-24 hidden max-h-[calc(100vh-7rem)] shrink-0 flex-col overflow-hidden rounded-xl border border-line shadow-card xl:flex" sx={{ width: PANEL_WIDTH }}>
             {panel}
           </Box>
         )
@@ -197,5 +215,7 @@ function AssignedCasesPage() {
     </Box>
   )
 }
+
+const AUTO_REFRESH_MS = 10_000
 
 export default AssignedCasesPage

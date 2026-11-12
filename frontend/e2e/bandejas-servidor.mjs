@@ -37,6 +37,12 @@ await p.route('http://localhost:54321/**', async (route) => {
     calls.push({ method, search: decodeURIComponent(url.search), audit: true })
     return json([{ id: 5, case_id: 'c1', event_type: 'NOVELTY', description: 'Novedad de gestión registrada', actor_name: 'Ana', created_at: '2026-10-22T09:15:00+00:00', field: 'observations', new_value: 'Algo', cases: { request_id: 'REQ-101', owner_id: UID } }], { 'content-range': '0-0/1' })
   }
+  // Rutas que usa la bandeja/ficha desde la Fase 9: columnas extra de case_full, catálogo de proveedores, parámetro de días sin gestión.
+  // helpeople_requests responde vacío, como la RLS real para un analista (solo lo lee quien puede importar).
+  if (path === '/rest/v1/case_full') return json([])
+  if (path === '/rest/v1/providers') return json([{ name: 'PROVEEDOR ALFA' }])
+  if (path === '/rest/v1/app_parameters') return json(single ? { value: '5' } : [{ value: '5' }])
+  if (path === '/rest/v1/helpeople_requests') return json([])
   return route.fulfill({ status: 404, headers: cors, body: '{}' })
 })
 await p.goto(`${MOCK}/`); await p.waitForURL(/login/)

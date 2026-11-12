@@ -14,13 +14,41 @@ export type CaseQuery = {
   priority: string
   application: string
   due: NonNullable<SupportCase['dueStatus']> | ''
+  /** Provider name (case_list.provider_name). */
+  provider: string
+  /** 'stale' = open and without management for `staleDays` days; 'n3' = escalated to N3. */
+  follow: '' | 'stale' | 'n3'
+  staleDays?: number
   sort: SortState
   page: number
   pageSize: number
 }
 export type CasePage = { rows: SupportCase[]; total: number }
 /** Counters for the menu and the KPIs; they use the same filters as the inbox views. */
-export type CaseSummary = { views: Record<CaseViewId, number>; overdue: number; dueSoon: number }
+export type CaseSummary = {
+  views: Record<CaseViewId, number>
+  overdue: number
+  dueSoon: number
+  /** Open cases that carry a due date. Without any, "vencidos" and "próximos a vencer" cannot be calculated. */
+  withDueDate: number
+}
+
+/** Minimal case data used to calculate the analyst's indicators. */
+export type IndicatorCase = {
+  status: SupportCase['status']
+  application?: string
+  errorType?: string
+  rootCauseGroup?: string
+  customerAffected?: boolean
+  causedOutage?: boolean
+  escalatedToN3?: boolean
+  solutionMinutes?: number
+  resolvedOnFirstDelivery?: boolean
+  receivedAt?: string
+  firstResponseAt?: string
+  /** Dates migrated without a time: never used to calculate durations. */
+  dateOnly?: boolean
+}
 
 /** Filters for the traceability page. `from` and `to` are calendar days (YYYY-MM-DD, Bogotá). */
 export type ActivityQuery = { scope: CaseScope; from: string; to: string; type: string; page: number; pageSize: number }
@@ -61,9 +89,10 @@ export type ClosureFields = {
 /** Quick actions of the case sheet. */
 export type CaseAction =
   | { type: 'note'; text: string }
-  | { type: 'status'; status: string }
-  | { type: 'provider_escalation'; ticket: string }
-  | { type: 'provider_response' }
+  /** The management status is changed only in the form; escalating to the provider sets «Escalado Al Proveedor» itself. */
+  | { type: 'provider_escalation'; ticket: string; info?: string }
+  /** `text` is the content of the answer; it is saved in the history (the date is the moment of the registration). */
+  | { type: 'provider_response'; text: string }
   | { type: 'n3' }
   | { type: 'close'; fields: ClosureFields }
   /** Leader only: both need a reason (at least 5 characters). */
@@ -82,6 +111,12 @@ export type CasesRepository = {
   getSummary(scope: CaseScope): Promise<CaseSummary>
   /** Active applications for the inbox filter. */
   getApplications(): Promise<string[]>
+  /** Active providers for the inbox filter. */
+  getProviders(): Promise<string[]>
+  /** Days without management after which an open case counts as stale (parameter days_without_management); undefined when unknown. */
+  getStaleDays(): Promise<number | undefined>
+  /** Data of the signed-in analyst's own cases (never voided) for the indicators page. */
+  getIndicatorSource(): Promise<IndicatorCase[]>
   /** One page of the audit trail with date and event-type filters. */
   queryActivity(query: ActivityQuery): Promise<ActivityPage>
   /** Management statuses (with their category) and error types. */
