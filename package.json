@@ -7,7 +7,7 @@
     "lint": "npm --prefix frontend run lint",
     "preview": "npm --prefix frontend run preview",
     "test:perf": "node backend/tests/rendimiento-test.mjs",
-    "test:db": "node backend/tests/local-rls-test.mjs && node backend/tests/catalog-seed-test.mjs && node backend/tests/migracion-historico-test.mjs && node backend/tests/ingest-email-test.mjs && node backend/tests/estados-dueno-origen-test.mjs",
+    "test:db": "node backend/tests/local-rls-test.mjs && node backend/tests/catalog-seed-test.mjs && node backend/tests/migracion-historico-test.mjs && node backend/tests/ingest-email-test.mjs && node backend/tests/estados-dueno-origen-test.mjs && node backend/tests/catalogos-editables-test.mjs && node backend/tests/base-sn1-test.mjs",
     "test:conector": "python3 -m unittest discover -s backend/conector-outlook -p \"test_*.py\"",
     "backend:migraciones:revisar": "npx supabase@latest db push --remote --dry-run --workdir backend",
     "backend:migraciones:aplicar": "npx supabase@latest db push --remote --workdir backend",

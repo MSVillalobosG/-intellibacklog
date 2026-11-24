@@ -89,11 +89,12 @@ export type HelpeopleRow = {
 export function mapHelpeopleRow(raw: RawRow): HelpeopleRow {
   return {
     request_id: text(raw.idsolicitud), helpeople_status: text(raw.estadoors), order_number: text(raw.ordenservicio), order_status: text(raw.estadoorden),
-    started_at: toIso(raw.fechainiciors, raw.horainiciors), due_at: toIso(raw.fechavencimientosolicitud, raw.horavencimientosolicitud),
+    started_at: toIso(raw.fechainicioors, raw.horainicioors), due_at: toIso(raw.fechavencimientosolicitud, raw.horavencimientosolicitud),
     nature: text(raw.naturaleza), service: text(raw.serviciocas), activity: text(raw.actividad), application: text(raw.aplicacion),
     filed_by: text(raw.usuarioradica), received_by: text(raw.recibidapor), responsible_user: text(raw.usuarioresponsableot),
     responsible_name: text(raw.nombreusuarioresponsableot), description: text(raw.descripcionsolicitud),
-    sla_compliance: text(raw.cumplimientosla) ?? text(raw.evaluarcumplimientosincierre), closed_at: toIso(raw.fechacierreordenservicio),
+    // El SLA sale solo de «Cumplimiento SLA» (decisión del líder, 24/11/2026).
+    sla_compliance: text(raw.cumplimientosla), closed_at: toIso(raw.fechacierreordenservicio),
     requester_user: text(raw.usuario), requester_name: text(raw.nombreusuario),
   }
 }

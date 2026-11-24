@@ -14,7 +14,7 @@ import type { CaseHistoryEvent, ISODateTime, SupportCase } from '../types/Suppor
 import { type ActivityItem, type CaseAction, type CaseQuery, type CasesRepository, type IndicatorCase } from './repositoryTypes'
 
 const withDue = (c: SupportCase): SupportCase => ({
-  ...c, dueStatus: dueSemaphore(c.dates?.dueDate, new Date(), c.status === 'Cerrado' || c.status === 'Anulado'),
+  ...c, dueStatus: dueSemaphore(c.dates?.dueDate, new Date(), c.status === 'Cerrado' || c.status === 'Anulado'), slaStatus: c.slaStatus ?? 'sin_dato',
 })
 
 /** Event group of a demo history entry (the demo history does not store the database event type). */
@@ -52,7 +52,7 @@ const demoCasesRepository: CasesRepository = {
       && (!query.status || managementStatusOf(c) === query.status)
       && (!query.priority || c.operations?.priority === query.priority)
       && (!query.application || c.application === query.application)
-      && (!query.due || c.dueStatus === query.due)
+      && (!query.due || c.slaStatus === query.due)
       && (!query.provider || c.operations?.providerName === query.provider)
       && (query.follow !== 'n3' || c.operations?.escalatedToN3 === true)
       && (query.follow !== 'stale' || query.staleDays === undefined || !c.dates?.lastManagedAt || Date.parse(c.dates.lastManagedAt) < Date.now() - query.staleDays * 86_400_000))
@@ -70,9 +70,9 @@ const demoCasesRepository: CasesRepository = {
     const cases = (await this.getCases('mine')).map(withDue)
     return {
       views: Object.fromEntries(caseViews.map((view) => [view.id, cases.filter((c) => matchesView(view, c)).length])) as Record<(typeof caseViews)[number]['id'], number>,
-      overdue: cases.filter((c) => c.dueStatus === 'vencido').length,
-      dueSoon: cases.filter((c) => c.dueStatus === 'hoy' || c.dueStatus === 'dos_dias').length,
-      withDueDate: cases.filter((c) => c.dueStatus !== undefined && c.dueStatus !== 'sin_fecha').length,
+      slaNoCumple: cases.filter((c) => c.status !== 'Cerrado' && c.status !== 'Anulado' && c.slaStatus === 'no_cumple').length,
+      slaCumple: cases.filter((c) => c.status !== 'Cerrado' && c.status !== 'Anulado' && c.slaStatus === 'cumple').length,
+      withSla: cases.filter((c) => c.status !== 'Cerrado' && c.status !== 'Anulado' && c.slaStatus !== 'sin_dato').length,
     }
   },
 

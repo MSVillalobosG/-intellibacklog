@@ -33,6 +33,11 @@ export function closureRequirements(draft: ClosureDraft): ClosureRequirement[] {
 
 export const missingForClosure = (draft: ClosureDraft): string[] => closureRequirements(draft).filter((r) => r.missing).map((r) => r.label)
 
+export const SLA_LABELS = { cumple: 'Cumple', no_cumple: 'No cumple', sin_dato: 'Sin dato de SLA' } as const
+
+/** SLA de un caso desde cases.sla_met (true / false / sin dato). */
+export const slaFrom = (met: unknown): 'cumple' | 'no_cumple' | 'sin_dato' => (met === true ? 'cumple' : met === false ? 'no_cumple' : 'sin_dato')
+
 export type DueSemaphore = 'vencido' | 'hoy' | 'dos_dias' | 'al_dia' | 'sin_fecha'
 
 export const DUE_LABELS: Record<DueSemaphore, string> = {

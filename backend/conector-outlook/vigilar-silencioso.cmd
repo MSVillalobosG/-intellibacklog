@@ -8,8 +8,27 @@ cd /d "%~dp0"
 if exist "config-local.cmd" call "config-local.cmd"
 if not defined INGEST_URL exit /b 1
 if not defined INGEST_TOKEN exit /b 1
+rem --- Python: el mismo que usa instalar.cmd (primero el lanzador 'py -3', si no 'python'), para que pywin32 este instalado
+rem     en ese mismo Python aunque se haya cambiado de version. Se descarta el acceso directo de Microsoft Store si no responde.
+rem Si config-local.cmd define PY (por ejemplo  set "PY=py -3.13" ), se usa ese Python y no se busca otro.
+if defined PY goto :python_listo
+where py >nul 2>&1
+if errorlevel 1 goto :probar_python
+py -3 --version >nul 2>&1
+if errorlevel 1 goto :probar_python
+set "PY=py -3"
+goto :python_listo
+:probar_python
+where python >nul 2>&1
+if errorlevel 1 goto :sin_python
+python --version >nul 2>&1
+if errorlevel 1 goto :sin_python
+set "PY=python"
+:python_listo
 :inicio
-python conector.py --vigilar --log vigilancia.log
+%PY% conector.py --vigilar --log vigilancia.log
 if %ERRORLEVEL% EQU 4 exit /b 4
 timeout /t 60 /nobreak >nul
 goto :inicio
+:sin_python
+exit /b 1

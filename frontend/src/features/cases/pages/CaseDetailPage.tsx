@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
-import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined'
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined'
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined'
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Paper, Tab, Tabs, Typography } from '@mui/material'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom'
 import CaseActionsBar from '../components/CaseActionsBar'
 import CaseManagementForm from '../components/CaseManagementForm'
 import CaseRequestSection from '../components/CaseRequestSection'
-import { SourceLegend } from '../components/FieldSource'
+import CaseHeaderCard from '../components/CaseHeaderCard'
 import CaseSummary from '../components/CaseSummary'
 import CaseTimeline from '../components/CaseTimeline'
 import { useAuth } from '../../auth/authContext'
@@ -66,7 +67,7 @@ function CaseDetailPage() {
 
   return (
     <Box className="w-full space-y-5">
-      <Button component={Link} to={backToList} startIcon={<ArrowBackIcon />} className="-ml-2 uppercase" sx={{ fontSize: 13 }}>
+      <Button component={Link} to={backToList} startIcon={<ArrowBackIcon />} className="-ml-2" sx={{ fontSize: 15, fontWeight: 600 }}>
         Volver a mis casos
       </Button>
 
@@ -76,26 +77,19 @@ function CaseDetailPage() {
         <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => reload()}>Reintentar</Button>}>{loadError}</Alert>
       ) : supportCase ? (
         <>
-          <Box className="flex items-center gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-tint text-brand [&_svg]:text-[26px]" title="Gestión N2" aria-hidden><SupportAgentOutlinedIcon /></span>
-            <Typography component="h2" className="min-w-0 break-words text-2xl font-bold leading-tight text-brand-dark">
-              {supportCase.identifiers?.requestId ?? supportCase.id} · {supportCase.subject ?? 'Sin asunto'}
-            </Typography>
-          </Box>
+          <CaseHeaderCard supportCase={supportCase} closed={closed} />
 
           {!canEdit && <Alert severity="info">{readOnlyReason}</Alert>}
           {notice && <Alert severity="success" role="status" onClose={() => setNotice(null)}>{notice}</Alert>}
 
           <CaseActionsBar supportCase={supportCase} catalogs={catalogs} canEdit={canEdit} canReopen={can('cases.reopen')} canVoid={can('cases.void')} onAction={handleAction} loadRootCauses={loadRootCauses} />
 
-          <Tabs value={tab} onChange={(_, next: 'gestion' | 'historial') => setTab(next)} aria-label="Secciones del caso">
-            <Tab value="gestion" label="Gestión" id="tab-gestion" aria-controls="panel-gestion" />
-            <Tab value="historial" label={`Historial (${supportCase.history?.length ?? 0})`} id="tab-historial" aria-controls="panel-historial" />
+          <Tabs value={tab} onChange={(_, next: 'gestion' | 'historial') => setTab(next)} aria-label="Secciones del caso" sx={{ borderBottom: 1, borderColor: '#dce5f2', '& .MuiTab-root': { textTransform: 'none', fontWeight: 600, fontSize: 15, minHeight: 48 } }}>
+            <Tab value="gestion" icon={<TuneOutlinedIcon />} iconPosition="start" label="Gestión" id="tab-gestion" aria-controls="panel-gestion" />
+            <Tab value="historial" icon={<HistoryOutlinedIcon />} iconPosition="start" label={`Historial (${supportCase.history?.length ?? 0})`} id="tab-historial" aria-controls="panel-historial" />
           </Tabs>
 
           <Box role="tabpanel" id="panel-gestion" aria-labelledby="tab-gestion" hidden={tab !== 'gestion'} className="space-y-4">
-            <SourceLegend />
-            <CaseRequestSection supportCase={supportCase} closed={closed} />
             <fieldset disabled={!canEdit} className="m-0 min-w-0 border-0 p-0">
               <CaseManagementForm
                 key={`${supportCase.id}-${supportCase.history?.length ?? 0}`}
@@ -113,6 +107,7 @@ function CaseDetailPage() {
                 onDirtyChange={setDirty}
                 onOpenHistory={() => setTab('historial')}
                 onCancel={() => navigate(backToList)}
+                aboveMain={<CaseRequestSection supportCase={supportCase} closed={closed} />}
               >
                 <CaseSummary supportCase={supportCase} />
               </CaseManagementForm>

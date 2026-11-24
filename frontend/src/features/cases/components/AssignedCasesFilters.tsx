@@ -1,6 +1,6 @@
 import RefreshIcon from '@mui/icons-material/Refresh'
 import SearchIcon from '@mui/icons-material/Search'
-import { DUE_LABELS } from '../data/caseRules'
+import { SLA_LABELS } from '../data/caseRules'
 import { Box, Button, FormControl, IconButton, InputAdornment, InputLabel, MenuItem, Select, TextField, Tooltip } from '@mui/material'
 
 type Option = { value: string; label: string }
@@ -63,7 +63,7 @@ function AssignedCasesFilters(props: AssignedCasesFiltersProps) {
         <FilterSelect id="f-provider" label="Proveedor" allLabel="Todos" value={props.provider} options={toOptions(props.providers)} onChange={(v) => props.onChange('provider', v)} />
       )}
       {props.showDue && (
-        <FilterSelect id="f-due" label="Plazo" allLabel="Todos" value={props.due} options={(['vencido', 'hoy', 'dos_dias', 'al_dia'] as const).map((value) => ({ value, label: DUE_LABELS[value] }))} onChange={(v) => props.onChange('due', v)} />
+        <FilterSelect id="f-due" label="Cumplimiento SLA" allLabel="Todos" value={props.due} options={(['cumple', 'no_cumple', 'sin_dato'] as const).map((value) => ({ value, label: SLA_LABELS[value] }))} onChange={(v) => props.onChange('due', v)} />
       )}
       {props.followOptions.length > 0 && (
         <FilterSelect id="f-follow" label="Seguimiento" allLabel="Todos" value={props.follow} options={props.followOptions} onChange={(v) => props.onChange('follow', v)} />

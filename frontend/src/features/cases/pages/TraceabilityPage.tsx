@@ -68,7 +68,7 @@ function TraceabilityPage() {
         <TableContainer component={Paper} variant="outlined" className="rounded-xl shadow-card">
           <Table size="small" aria-label="Eventos de trazabilidad" sx={{ minWidth: 700 }}>
             <TableHead>
-              <TableRow sx={{ '& th': { backgroundColor: '#f8fafd', fontWeight: 600 } }}>
+              <TableRow sx={{ '& th': { backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 700 } }}>
                 <TableCell>Fecha</TableCell><TableCell>Caso</TableCell><TableCell>Evento</TableCell><TableCell>Detalle</TableCell><TableCell>Responsable</TableCell>
               </TableRow>
             </TableHead>

@@ -48,6 +48,23 @@ def texto_del_correo(html_body: str | None, body: str | None, patrones: dict[str
     return (body or "").replace("\r", ""), "body"
 
 
+# Encabezado que Outlook agrega al reenviar («RV:» / «FW:»): De / Enviado(s) / Para / [CC] / Asunto, en español o inglés.
+ENCABEZADO_REENVIO = re.compile(
+    r"(?im)^[ \t]*(?:De|From)[ \t]*:[^\n]*\n(?:[ \t]*(?:Enviados?|Fecha|Sent|Date|Para|To|CC|Cc)[ \t]*:[^\n]*\n)+[ \t]*(?:Asunto|Subject)[ \t]*:[^\n]*\n?")
+SEPARADOR = re.compile(r"(?m)^[ \t]*[_\-=]{5,}[ \t]*$\n?")
+
+
+def quitar_reenvio(texto: str) -> str:
+    """Correo reenviado (una o varias veces): se lee solo el correo original de Helpeople, lo que viene después del ÚLTIMO
+    encabezado De/Enviados/Para/Asunto. Así un comentario de quien reenvía no se toma por datos de la solicitud. También se quitan las
+    líneas separadoras (_____) y los espacios en blanco del inicio. Un correo que no es reenviado se devuelve igual."""
+    ultimo = None
+    for encontrado in ENCABEZADO_REENVIO.finditer(texto or ""):
+        ultimo = encontrado
+    original = texto[ultimo.end():] if ultimo else (texto or "")
+    return SEPARADOR.sub("", original).strip()
+
+
 def _limpiar(valor: str, conservar_saltos: bool = False) -> str:
     texto = valor.replace("\xa0", " ").replace("\r", "")
     if conservar_saltos:
@@ -119,8 +136,8 @@ def asunto_del_caso(descripcion: str | None) -> str | None:
 
 
 def _telefono(valor: str | None) -> str | None:
-    """«Teléfono: - EXT» (campo vacío en Helpeople) llega como «EXT»: sin ningún dígito no hay teléfono."""
-    return valor if valor and any(c.isdigit() for c in valor) else None
+    """«Teléfono: - EXT» o «Teléfono: 0 - EXT 0» (campo vacío en Helpeople): sin ningún dígito distinto de 0 no hay teléfono."""
+    return valor if valor and any(c.isdigit() and c != "0" for c in valor) else None
 
 
 def armar_mensaje(*, message_id: str, recibido_iso: str | None, asunto: str, cuerpo: str, destinatario: str | None,
@@ -130,7 +147,8 @@ def armar_mensaje(*, message_id: str, recibido_iso: str | None, asunto: str, cue
 
     `metadatos` (buzón, carpeta, EntryID, StoreID, remitente…) viajan en «metadata» y el servidor los guarda protegidos, junto con el
     cuerpo completo normalizado: la descripción del caso puede recortarse, el cuerpo original no se pierde."""
-    texto, fuente = texto_del_correo(html, cuerpo, patrones)
+    texto_completo, fuente = texto_del_correo(html, cuerpo, patrones)
+    texto = quitar_reenvio(texto_completo)
     campo = lambda nombre, saltos=False: extraer_campo(patrones[nombre], asunto, texto, saltos)  # noqa: E731
     descripcion = campo("description", True)
     revision = None
@@ -146,7 +164,7 @@ def armar_mensaje(*, message_id: str, recibido_iso: str | None, asunto: str, cue
         "phone_extension": campo("phone_extension"),
         "business_refs": extraer_todos(patrones["business_refs"], texto),
         "body_source": fuente,
-        "body_text": texto,
+        "body_text": texto_completo,                # cuerpo completo tal como llegó (incluido el encabezado del reenvío)
         "description_review": revision,
     })
     return {

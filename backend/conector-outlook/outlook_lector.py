@@ -6,6 +6,7 @@ Delete ni se asigna UnRead). El buzón se identifica por el comienzo de su nombr
 debe existir con ese nombre exacto dentro de ese buzón (no se busca en otros buzones ni en la Bandeja de entrada)."""
 from __future__ import annotations
 
+import subprocess
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -187,6 +188,16 @@ def _codigo_com(error: Exception) -> int | None:
     return None
 
 
+def outlook_en_ejecucion() -> bool:
+    """True si el proceso de Outlook de escritorio (OUTLOOK.EXE) está corriendo en este equipo."""
+    try:
+        salida = subprocess.run(["tasklist", "/FI", "IMAGENAME eq OUTLOOK.EXE", "/NH"], capture_output=True, text=True, timeout=10,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "outlook.exe" in salida.lower()
+
+
 PERMITIR_LANZAR = True   # la vigilancia en segundo plano lo pone en False: nunca abre Outlook por su cuenta, espera a que el usuario lo abra
 
 
@@ -195,7 +206,9 @@ def _outlook():
     try:
         return win32com.client.GetActiveObject("Outlook.Application")
     except Exception:  # noqa: BLE001 — no está abierto o no es visible con este nivel: se intenta con Dispatch
-        if not PERMITIR_LANZAR:
+        # En vigilancia no se abre Outlook por su cuenta. Pero si el proceso OUTLOOK.EXE ya corre, Dispatch se une a ESE Outlook
+        # (Outlook admite una sola instancia), así que es seguro: cubre el caso en que la búsqueda rápida falla con Outlook abierto.
+        if not PERMITIR_LANZAR and not outlook_en_ejecucion():
             raise RuntimeError("Outlook no está abierto: la vigilancia espera a que lo abras.") from None
     try:
         return win32com.client.Dispatch("Outlook.Application")

@@ -1,3 +1,6 @@
+/** Cumplimiento SLA según Base SN1: «Cumple», «No Cumple» o sin dato (la solicitud aún no llega en el reporte). */
+export type SlaStatus = 'cumple' | 'no_cumple' | 'sin_dato'
+
 /** ISO calendar date with no time component, formatted as YYYY-MM-DD. */
 export type ISODate = `${number}-${number}-${number}`
 
@@ -181,6 +184,8 @@ export type SupportCase = {
   subject?: string
   /** Deadline status (rule 10), computed by the database in Supabase mode. */
   dueStatus?: 'vencido' | 'hoy' | 'dos_dias' | 'al_dia' | 'sin_fecha'
+  /** Cumplimiento SLA de Helpeople (Base SN1, columna «Cumplimiento SLA»). Reemplaza al plazo por vencimiento. */
+  slaStatus?: SlaStatus
   /** Normalized list status retained for compatibility with the current UI. */
   status: CaseStatus
   /** Optional source email data; these fields may be absent from an assignment. */

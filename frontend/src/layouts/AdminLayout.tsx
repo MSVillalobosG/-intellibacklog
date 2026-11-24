@@ -33,6 +33,7 @@ import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined
 import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined'
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
+import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined'
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
 import { casesRepository } from '../features/cases/data/casesRepository'
 
@@ -80,6 +81,7 @@ function buildNavigation(isTeam: boolean): NavGroup[] {
         { label: 'Tablero', icon: <InsightsOutlinedIcon />, to: '/dashboard', permissions: ['cases.read.team'] },
         { label: 'Vista completa', icon: <TableChartOutlinedIcon />, to: '/full', permissions: ['cases.read.team'] },
         { label: 'Inconsistencias', icon: <ReportProblemOutlinedIcon />, to: '/inconsistencies', permissions: ['cases.read.team'] },
+        { label: 'Cargar Base SN1', icon: <CloudUploadOutlinedIcon />, to: '/imports/sn1', permissions: ['cases.import'] },
         { label: 'Importaciones', icon: <UploadFileOutlinedIcon />, to: '/imports', permissions: ['cases.import'] },
       ],
     },
@@ -105,12 +107,13 @@ function getModuleHeading(pathname: string, viewParam: string | null, isTeam: bo
   }
   if (pathname === '/activity') return { title: 'Trazabilidad', description: 'Eventos registrados en la base de datos para los casos que puedes consultar' }
   if (pathname === '/my-indicators') return { title: 'Indicadores de gestión N2', description: 'Cálculos sobre tus casos; solo aparece lo que los datos permiten calcular' }
-  if (pathname === '/admin/catalogs') return { title: 'Catálogos', description: 'Aplicaciones, proveedores, estados de gestión, tipos de error y causas raíz' }
-  if (pathname === '/admin/parameters') return { title: 'Parámetros', description: 'Umbrales de inconsistencias y reglas de la importación de Helpeople' }
+  if (pathname === '/admin/catalogs') return { title: 'Catálogos', description: 'Causas raíz por aplicación: las demás listas están en Parámetros' }
+  if (pathname === '/admin/parameters') return { title: 'Parámetros', description: 'Las listas del Excel (estados, aplicaciones, tipos de error, grupos), editables, más las reglas del sistema' }
   if (pathname === '/admin/users') return { title: 'Gestión de usuarios', description: 'Crea cuentas, asigna roles y activa o desactiva usuarios' }
   if (pathname === '/dashboard') return { title: 'Tablero', description: 'Indicadores de la operación del equipo, calculados en la base de datos' }
   if (pathname === '/full') return { title: 'Vista completa', description: 'Todos los casos con las columnas del Excel original' }
-  if (pathname === '/imports') return { title: 'Importaciones', description: 'Reporte de Helpeople y catálogo de causa raíz, con el resultado de cada carga' }
+  if (pathname === '/imports/sn1') return { title: 'Cargar Base SN1', description: 'Sube la hoja Base SN1 y cruza sus estados con los casos de los analistas' }
+  if (pathname === '/imports') return { title: 'Importaciones', description: 'Catálogo de causa raíz e historial de todas las cargas' }
   if (pathname === '/inconsistencies') return { title: 'Inconsistencias', description: 'Casos que necesitan revisión del líder' }
   if (pathname === '/profile') return { title: 'Perfil', description: 'Datos de tu cuenta y tus permisos' }
   const view = getView(parseView(viewParam))
@@ -142,8 +145,12 @@ function Sidebar({ groups, counts, collapsed = false, onNavigate, onToggleCollap
   const currentView = parseView(new URLSearchParams(search).get('view'))
 
   return (
-    <Box className="flex h-full flex-col overflow-hidden border-r border-line bg-white">
-      <Box className={`bg-gradient-to-br from-brand-dark via-[#1e3a8a] to-brand py-5 text-white ${collapsed ? 'px-3' : 'px-5'}`}>
+    <Box className="relative flex h-full flex-col overflow-hidden bg-gradient-to-b from-[#1e3a8a] via-[#1d4ed8] to-[#2563eb] text-white">
+      <svg aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-72 w-full opacity-25" viewBox="0 0 300 280" preserveAspectRatio="none">
+        <path d="M0 120 C 80 60, 160 180, 300 100 L300 280 L0 280 Z" fill="#3b82f6" />
+        <path d="M0 190 C 90 140, 190 240, 300 170 L300 280 L0 280 Z" fill="#60a5fa" opacity="0.6" />
+      </svg>
+      <Box className={`relative border-b border-white/10 py-5 text-white ${collapsed ? 'px-3' : 'px-5'}`}>
         <Box className={`flex items-center gap-3 ${collapsed ? 'justify-center' : ''}`}>
           <BrandMark />
           {!collapsed && (
@@ -156,12 +163,12 @@ function Sidebar({ groups, counts, collapsed = false, onNavigate, onToggleCollap
         {!collapsed && <Typography component="p" className="mt-4 text-[11px] text-blue-200">Complementa a Helpeople</Typography>}
       </Box>
 
-      <Box component="nav" aria-label="Navegación principal" className="flex-1 overflow-y-auto px-3 pb-2">
+      <Box component="nav" aria-label="Navegación principal" className="relative flex-1 overflow-y-auto px-3 pb-2">
         {groups.map((group) => (
           <Box key={group.title}>
             {collapsed
-              ? <Box className="mx-3 my-3 border-t border-line" />
-              : <Typography component="p" className="px-3 pb-1.5 pt-5 text-[11px] font-semibold uppercase tracking-wider text-muted">{group.title}</Typography>}
+              ? <Box className="mx-3 my-3 border-t border-white/15" />
+              : <Typography component="p" className="px-3 pb-1.5 pt-5 text-[11px] font-semibold uppercase tracking-wider text-blue-200/80">{group.title}</Typography>}
             <List disablePadding>
               {group.items.map(({ label, icon, to, viewId }) => {
                 const enabled = true
@@ -180,21 +187,21 @@ function Sidebar({ groups, counts, collapsed = false, onNavigate, onToggleCollap
                     aria-current={active ? 'page' : undefined}
                     aria-label={collapsed ? label : undefined}
                     sx={{
-                      position: 'relative', minHeight: 44, mb: 0.5, borderRadius: '10px', color: '#475569',
+                      position: 'relative', minHeight: 44, mb: 0.5, borderRadius: '10px', color: '#dbeafe',
                       justifyContent: collapsed ? 'center' : 'flex-start', px: collapsed ? 1 : 1.5,
                       transition: 'background-color 150ms ease, color 150ms ease',
                       '& .MuiListItemIcon-root': { color: 'inherit', minWidth: collapsed ? 0 : 38 },
-                      '&:hover': { backgroundColor: '#f1f5fb', color: '#172554' },
-                      '&.Mui-selected': { backgroundColor: '#eaf1ff', color: '#1d4ed8' },
-                      '&.Mui-selected:hover': { backgroundColor: '#dfe9ff' },
-                      '&.Mui-selected::before': { content: '""', position: 'absolute', left: -12, top: 9, bottom: 9, width: 4, borderRadius: '0 4px 4px 0', backgroundColor: '#2563eb' },
+                      '&:hover': { backgroundColor: 'rgba(255,255,255,0.08)', color: '#ffffff' },
+                      '&.Mui-selected': { backgroundColor: '#3b82f6', color: '#ffffff', boxShadow: '0 4px 12px rgba(15,23,42,0.25)' },
+                      '&.Mui-selected:hover': { backgroundColor: '#60a5fa' },
+                      '&.Mui-selected::before': { content: '""', position: 'absolute', left: -12, top: 9, bottom: 9, width: 4, borderRadius: '0 4px 4px 0', backgroundColor: '#93c5fd' },
                       '&.Mui-disabled': { opacity: 0.6 },
                     }}
                   >
                     <ListItemIcon>{icon}</ListItemIcon>
                     {!collapsed && <ListItemText primary={<Typography className={`text-sm ${active ? 'font-semibold' : 'font-medium'}`}>{label}</Typography>} />}
                     {!collapsed && count !== undefined && (
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${active ? 'bg-brand text-white' : 'bg-slate-100 text-slate-600'}`}>{count}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${active ? 'bg-white text-brand' : 'bg-white/20 text-white'}`}>{count}</span>
                     )}
                   </ListItemButton>
                 )
@@ -207,32 +214,32 @@ function Sidebar({ groups, counts, collapsed = false, onNavigate, onToggleCollap
         ))}
       </Box>
 
-      <Box className={`space-y-3 border-t border-line p-4 ${collapsed ? 'flex flex-col items-center' : ''}`}>
+      <Box className={`relative space-y-3 border-t border-white/10 p-4 ${collapsed ? 'flex flex-col items-center' : ''}`}>
         {!collapsed && (
           <Chip
             label={mode === 'demo' ? 'Entorno de demostración' : 'Conectado a Supabase'}
-            size="small" variant="outlined" color={mode === 'demo' ? 'info' : 'success'} sx={{ fontWeight: 600 }}
+            size="small" variant="outlined" color={mode === 'demo' ? 'info' : 'success'} sx={{ fontWeight: 600, bgcolor: '#ffffff' }}
           />
         )}
         <Box className="flex items-center gap-3">
           <Tooltip title={collapsed ? `${user?.fullName ?? ''} · ${role ? roleLabels[role] : ''}` : ''} placement="right">
-            <Avatar sx={{ width: 36, height: 36, bgcolor: '#eaf1ff', color: '#1d4ed8', fontSize: 14, fontWeight: 700 }}>{user?.fullName[0]}</Avatar>
+            <Avatar sx={{ width: 36, height: 36, bgcolor: '#ffffff', color: '#1d4ed8', fontSize: 14, fontWeight: 700 }}>{user?.fullName[0]}</Avatar>
           </Tooltip>
           {!collapsed && (
             <Box className="min-w-0">
-              <Typography component="p" className="truncate text-sm font-semibold text-ink">{user?.fullName}</Typography>
-              <Typography component="p" className="text-xs text-muted">{role ? roleLabels[role] : ''}</Typography>
+              <Typography component="p" className="truncate text-sm font-semibold text-white">{user?.fullName}</Typography>
+              <Typography component="p" className="text-xs text-blue-200">{role ? roleLabels[role] : ''}</Typography>
             </Box>
           )}
         </Box>
         {mode === 'supabase' && (
           <Tooltip title="Cerrar sesión" placement="right">
-            <IconButton onClick={() => void signOut()} size="small" aria-label="Cerrar sesión"><LogoutOutlinedIcon /></IconButton>
+            <IconButton onClick={() => void signOut()} size="small" aria-label="Cerrar sesión" sx={{ color: '#dbeafe' }}><LogoutOutlinedIcon /></IconButton>
           </Tooltip>
         )}
         {onToggleCollapse && (
           <Tooltip title={collapsed ? 'Expandir menú' : 'Contraer menú'} placement="right">
-            <IconButton onClick={onToggleCollapse} size="small" aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'} aria-expanded={!collapsed}>
+            <IconButton onClick={onToggleCollapse} size="small" aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'} aria-expanded={!collapsed} sx={{ color: '#dbeafe' }}>
               {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
             </IconButton>
           </Tooltip>
@@ -257,7 +264,7 @@ function AdminHeader({ onMenuClick }: { onMenuClick: () => void }) {
           </IconButton>
         </Tooltip>
         <Box className="min-w-0">
-          <Typography component="h1" className="truncate text-lg font-bold leading-tight text-ink">{title}</Typography>
+          <Typography component="h1" className="truncate text-xl font-bold leading-tight text-brand-dark">{title}</Typography>
           <Typography component="p" className="hidden text-xs text-muted sm:block">{description}</Typography>
         </Box>
       </Box>

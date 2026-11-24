@@ -1,7 +1,7 @@
 import { requireSupabase } from '../../lib/supabase'
 import { casesRepository } from '../cases/data/casesRepository'
 import { getView } from '../cases/data/caseViews'
-import { DUE_LABELS } from '../cases/data/caseRules'
+import { SLA_LABELS } from '../cases/data/caseRules'
 import type { CaseQuery } from '../cases/data/repositoryTypes'
 import { CASE_COLUMNS } from '../leader/columns'
 import { getDashboard, queryFull, type FullQuery } from '../leader/leaderService'
@@ -23,7 +23,7 @@ export function describeFilters(source: ExportSource): string[] {
   if (source.kind === 'inbox') {
     const q = source.query
     return [`Vista: ${getView(q.view).title}`, q.search && `Búsqueda: "${q.search}"`, q.status && `Estado de gestión: ${q.status}`, q.priority && `Prioridad: ${q.priority}`,
-      q.application && `Aplicación: ${q.application}`, q.due && `Plazo: ${DUE_LABELS[q.due]}`,
+      q.application && `Aplicación: ${q.application}`, q.due && `Cumplimiento SLA: ${SLA_LABELS[q.due]}`,
       q.provider && `Proveedor: ${q.provider}`, q.follow === 'stale' && 'Seguimiento: sin gestión reciente', q.follow === 'n3' && 'Seguimiento: escalados a N3'].filter((x): x is string => Boolean(x))
   }
   const out: string[] = []
@@ -99,7 +99,7 @@ async function buildSummary(source: ExportSource, generatedBy: string): Promise<
   return {
     generatedBy, generatedAt: new Date(), filters: describeFilters(source),
     indicators: [
-      { label: 'Casos abiertos', value: m.open }, { label: 'Vencen hoy o mañana', value: m.due_soon }, { label: 'Vencidos', value: m.overdue },
+      { label: 'Casos abiertos', value: m.open }, { label: 'Abiertos que cumplen SLA', value: m.sla_cumple_open }, { label: 'Abiertos que no cumplen SLA', value: m.sla_no_cumple_open },
       { label: 'Cerrados en el mes', value: m.closed_this_month }, { label: 'Cerrados (total)', value: m.closed }, { label: 'Cumplimiento SLA', value: pct(m.sla_pct) },
       { label: 'Resueltos en primera entrega', value: pct(m.first_delivery_pct) }, { label: 'Cerrados tecnológicos', value: pct(m.technological_pct) },
       { label: 'Cerrados no tecnológicos', value: pct(m.non_technological_pct) }, { label: 'Cerrados sin causa raíz', value: pct(m.without_root_cause_pct) },

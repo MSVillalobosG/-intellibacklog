@@ -8,7 +8,9 @@ echo === Intellibacklog: instalacion del conector de Outlook ===
 echo Carpeta: "%~dp0"
 echo.
 rem --- Python: primero el lanzador 'py', si no 'python'. No se instala nada aqui.
-set "PY="
+rem Si config-local.cmd define PY (por ejemplo  set "PY=py -3.13" ), se usa ese Python y no se busca otro.
+if exist "config-local.cmd" call "config-local.cmd"
+if defined PY goto :python_listo
 where py >nul 2>&1
 if errorlevel 1 goto :probar_python
 py -3 --version >nul 2>&1

@@ -65,6 +65,40 @@ export const createRootCause = (row: { application_id: string; code: string; gro
   run('No se pudo crear la causa raíz', db().from('root_cause_catalog').insert({ ...row, code: row.code.trim(), final_cause: row.final_cause.trim() }).select('id'))
 export const setRootCauseActive = (id: string, active: boolean) => run('No se pudo actualizar la causa raíz', db().from('root_cause_catalog').update({ is_active: active }).eq('id', id).select('id'))
 
+// ---- Renombrar y listas del Excel (estados del caso, grupos de causa raíz, estados de gestión)
+/** A PostgREST update that matches no row (RLS or a stale id) answers with an empty list: say so instead of pretending it was saved. */
+async function updated(action: string, request: PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>): Promise<Row[]> {
+  const rows = await run<Row[]>(action, request)
+  if (!rows?.length) throw new Error('No tienes permiso para este cambio o el registro ya no existe.')
+  return rows
+}
+export const renameProvider = (id: string, name: string) => updated('No se pudo renombrar el proveedor', db().from('providers').update({ name: name.trim() }).eq('id', id).select('id'))
+export const renameApplication = (id: string, name: string) => updated('No se pudo renombrar la aplicación', db().from('applications').update({ name: name.trim() }).eq('id', id).select('id'))
+export const renameErrorType = (id: number, name: string) => updated('No se pudo renombrar el tipo de error', db().from('error_types').update({ name: name.trim() }).eq('id', id).select('id'))
+export const renameStatus = (id: number, name: string) => updated('No se pudo renombrar el estado', db().from('management_statuses').update({ name: name.trim() }).eq('id', id).select('id'))
+export const setStatusCategory = (id: number, category: string) => updated('No se pudo cambiar la categoría', db().from('management_statuses').update({ category }).eq('id', id).select('id'))
+export const setStatusOrder = (id: number, order: number) => updated('No se pudo cambiar el orden', db().from('management_statuses').update({ sort_order: order }).eq('id', id).select('id'))
+
+export type CaseStatusRow = { name: string; sort_order: number; is_active: boolean }
+export const listCaseStatuses = () => run<CaseStatusRow[]>('No se pudieron cargar los estados del caso', db().from('helpeople_statuses').select('name, sort_order, is_active').order('sort_order'))
+export const createCaseStatus = (name: string, sortOrder: number) => run('No se pudo crear el estado del caso', db().from('helpeople_statuses').insert({ name: name.trim(), sort_order: sortOrder }).select('name'))
+export const renameCaseStatus = (current: string, name: string) => updated('No se pudo renombrar el estado del caso', db().from('helpeople_statuses').update({ name: name.trim() }).eq('name', current).select('name'))
+export const setCaseStatusActive = (name: string, active: boolean) => updated('No se pudo actualizar el estado del caso', db().from('helpeople_statuses').update({ is_active: active }).eq('name', name).select('name'))
+export const setCaseStatusOrder = (name: string, order: number) => updated('No se pudo cambiar el orden', db().from('helpeople_statuses').update({ sort_order: order }).eq('name', name).select('name'))
+
+export type GroupBucket = 'tecnologico' | 'no_tecnologico' | 'otro'
+export type RootCauseGroupRow = { id: number; name: string; bucket: GroupBucket; sort_order: number; is_base: boolean; is_active: boolean }
+export const BUCKET_LABELS: Record<GroupBucket, string> = { tecnologico: 'Cuenta como tecnológico', no_tecnologico: 'Cuenta como no tecnológico', otro: 'No cuenta en los indicadores tecnológico / no tecnológico' }
+export const listRootCauseGroups = () => run<RootCauseGroupRow[]>('No se pudieron cargar los grupos de causa raíz', db().from('root_cause_groups').select('id, name, bucket, sort_order, is_base, is_active').order('sort_order'))
+export const createRootCauseGroup = (name: string, bucket: GroupBucket, sortOrder: number) => run('No se pudo crear el grupo', db().from('root_cause_groups').insert({ name: name.trim(), bucket, sort_order: sortOrder }).select('id'))
+export const renameRootCauseGroup = (id: number, name: string) => updated('No se pudo renombrar el grupo', db().from('root_cause_groups').update({ name: name.trim() }).eq('id', id).select('id'))
+export const setRootCauseGroupBucket = (id: number, bucket: GroupBucket) => updated('No se pudo cambiar el indicador del grupo', db().from('root_cause_groups').update({ bucket }).eq('id', id).select('id'))
+export const setRootCauseGroupActive = (id: number, active: boolean) => updated('No se pudo actualizar el grupo', db().from('root_cause_groups').update({ is_active: active }).eq('id', id).select('id'))
+
+export type CatalogChange = { id: number; catalog: string; entity: string; action: string; old_value: string | null; new_value: string | null; details: Row; actor_name: string; created_at: string }
+export const listCatalogChanges = (limit = 100) => run<CatalogChange[]>('No se pudo cargar el historial de cambios',
+  db().from('catalog_audit_log').select('id, catalog, entity, action, old_value, new_value, details, actor_name, created_at').order('id', { ascending: false }).limit(limit))
+
 // ---- Parámetros
 export type ParameterRow = Row & { key: string; value: string; description: string | null }
 export const listParameters = () => run<ParameterRow[]>('No se pudieron cargar los parámetros', db().from('app_parameters').select('key, value, description').order('key'))

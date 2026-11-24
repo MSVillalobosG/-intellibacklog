@@ -17,7 +17,7 @@ import { useAutoRefresh } from '../../../lib/useAutoRefresh'
 
 const PANEL_WIDTH = 340
 const PRIORITIES = ['Alta', 'Media', 'Baja']
-const DUE_VALUES = ['vencido', 'hoy', 'dos_dias', 'al_dia']
+const DUE_VALUES = ['cumple', 'no_cumple', 'sin_dato']   // filtro de Cumplimiento SLA (parámetro «due» en la URL)
 
 function AssignedCasesPage() {
   const { mode, can } = useAuth()
@@ -172,6 +172,7 @@ function AssignedCasesPage() {
           <Alert severity="error" action={<Button color="inherit" size="small" onClick={refresh}>Reintentar</Button>}>{loadError}</Alert>
         ) : total > 0 ? (
           <AssignedCasesTable
+            teamLayout={scope === 'team'}
             view={view.id}
             cases={pageCases}
             total={total}

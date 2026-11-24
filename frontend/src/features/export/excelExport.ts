@@ -64,24 +64,15 @@ const yesNo = (value: string | null) => (value === 'true' ? 'Sí' : value === 'f
 
 export type WorkbookInput = { rows: Row[]; summary?: SummaryData; history?: HistoryRow[] }
 
-/** Builds the workbook: sheet CASOS (same names and order as the original Excel, new columns at the end), Resumen and Historial. */
+/** Builds the workbook: sheet CASOS (identical to the original Excel), Datos adicionales (platform columns), Resumen and Historial. */
 export async function buildCasesWorkbook({ rows, summary, history }: WorkbookInput): Promise<Workbook> {
   const { Workbook } = await import('exceljs')
   const workbook = new Workbook()
   workbook.creator = 'Intellibacklog'
   workbook.created = new Date()
 
-  const sheet = workbook.addWorksheet('CASOS', { views: [{ state: 'frozen', ySplit: 1 }] })
-  const cells = rows.map((row) => CASE_COLUMNS.map((column) => cellValue(column, row)))
-  sheet.columns = CASE_COLUMNS.map((column, index) => ({
-    header: column.label, key: column.key, width: columnWidth(column.label, cells.map((r) => r[index].value)),
-  }))
-  cells.forEach((rowCells) => {
-    const added = sheet.addRow(rowCells.map((c) => c.value))
-    rowCells.forEach((c, index) => { if (c.numFmt) added.getCell(index + 1).numFmt = c.numFmt })
-  })
-  styleHeader(sheet.getRow(1))
-  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: CASE_COLUMNS.length } }
+  buildCasosSheet(workbook, rows)
+  buildExtraSheet(workbook, rows)
 
   if (summary) {
     const resumen = workbook.addWorksheet('Resumen')
@@ -124,6 +115,102 @@ function styleHeader(row: import('exceljs').Row) {
     cell.border = { bottom: { style: 'thin', color: { argb: 'FF9DB4E8' } } }
     cell.alignment = { vertical: 'middle' }
   })
+}
+
+// ---------------------------------------------------------------------------- Hoja CASOS idéntica a la del Excel original
+// Valores tomados del libro «Backlog Soporte Aplicaciones» (hoja CASOS, tabla tblCasos): anchos, colores de encabezado y de celda,
+// formatos de fecha, estilo de tabla TableStyleLight8, sin cuadrícula y primera fila fija.
+const EXCEL_WIDTHS = [18.54, 26.45, 24, 19.45, 95.45, 24.45, 26.54, 24.45, 33.18, 99.82, 27.45, 27.45, 24.45, 19.54, 21.54, 21.54, 35, 30.54, 30.54, 30.54, 23.45, 25.45, 25.45, 25.45, 19.82, 108.54]
+const HEADER_BLUE = 'FFB4C6E7'
+const HEADER_GREEN = 'FF92D050'
+const HEADER_GOLD = 'FFFFE699'
+const HEADER_RED = 'FFFF0000'
+// A..Z: azul claro (datos que se escriben), verde (fórmulas o catálogo), dorado (fechas de gestión), rojo (Fecha en que se escalo a SN3).
+const HEADER_FILLS = [HEADER_BLUE, HEADER_BLUE, HEADER_GREEN, HEADER_GREEN, HEADER_BLUE, HEADER_GOLD, HEADER_GOLD, HEADER_GREEN, HEADER_GREEN, HEADER_BLUE,
+  HEADER_GREEN, HEADER_GREEN, HEADER_GREEN, HEADER_GREEN, HEADER_GREEN, HEADER_RED, HEADER_BLUE, HEADER_GREEN, HEADER_BLUE, HEADER_GREEN,
+  HEADER_GREEN, HEADER_GREEN, HEADER_BLUE, HEADER_GREEN, HEADER_GREEN, HEADER_GREEN]
+const CELL_BLUE = 'FF8FAADC'   // columnas que en el Excel vienen de Base SN1 (APLICACIÓN, DUEÑO, NOMBRE PROVEEDOR, ESTADO, FECHA RECEPCION, FECHA CIERRE)
+const CELL_GOLD = 'FFFFD966'   // columnas de gestión con lista desplegable en el Excel
+const CELL_FILLS: (string | null)[] = [null, null, CELL_BLUE, CELL_BLUE, null, null, null, CELL_BLUE, CELL_GOLD, null,
+  CELL_GOLD, CELL_GOLD, CELL_BLUE, CELL_GOLD, CELL_GOLD, CELL_GOLD, null, CELL_BLUE, null, CELL_BLUE,
+  CELL_GOLD, CELL_GOLD, null, CELL_GOLD, CELL_GOLD, CELL_GOLD]
+/** In the Excel, F, G and P show only the day; R, S and T show day and time. */
+const DAY_ONLY_COLUMNS = new Set(['last_managed_at', 'last_provider_response_at', 'escalated_to_n3_at'])
+const thin = { style: 'thin' as const, color: { argb: 'FF000000' } }
+
+/** IDSOLICITUD is a number in the Excel (format 0); anything that is not only digits stays as text. */
+function excelCell(column: ColumnDef, row: Row): Cell {
+  if (column.key === 'request_id') {
+    const raw = String(row.request_id ?? '').trim()
+    return /^\d{1,15}$/.test(raw) ? { value: Number(raw), numFmt: '0' } : { value: raw || null }
+  }
+  // ¿Se escalo a N3?: «Si» solo cuando se escaló (y entonces lleva su fecha); en cualquier otro caso «No», nunca vacío.
+  if (column.key === 'escalated_to_n3') return { value: row.escalated_to_n3 === true ? 'Si' : 'No' }
+  const cell = cellValue(column, row)
+  if (cell.value instanceof Date && DAY_ONLY_COLUMNS.has(column.key)) return { ...cell, numFmt: DAY_FORMAT }
+  return cell
+}
+
+function buildCasosSheet(workbook: Workbook, rows: Row[]) {
+  const columns = CASE_COLUMNS.filter((column) => column.excel)
+  const sheet = workbook.addWorksheet('CASOS', { views: [{ state: 'frozen', ySplit: 1, showGridLines: false }] })
+  sheet.properties.defaultRowHeight = 15
+  columns.forEach((_, i) => { sheet.getColumn(i + 1).width = EXCEL_WIDTHS[i] ?? 20 })
+  const cells = rows.map((row) => columns.map((column) => excelCell(column, row)))
+
+  if (cells.length > 0) {
+    sheet.addTable({
+      name: 'tblCasos', ref: 'A1', headerRow: true,
+      style: { theme: 'TableStyleLight8', showRowStripes: true },
+      columns: columns.map((column) => ({ name: column.label, filterButton: true })),
+      rows: cells.map((rowCells) => rowCells.map((c) => c.value)),
+    })
+  } else {
+    sheet.addRow(columns.map((column) => column.label))
+    sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } }
+  }
+
+  const header = sheet.getRow(1)
+  header.height = 35.15
+  columns.forEach((_, i) => {
+    const cell = header.getCell(i + 1)
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF000000' } }
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_FILLS[i] ?? HEADER_BLUE } }
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+    cell.border = { left: thin, right: thin, bottom: thin }
+  })
+  cells.forEach((rowCells, r) => {
+    const row = sheet.getRow(r + 2)
+    row.height = 15
+    rowCells.forEach((c, i) => {
+      const cell = row.getCell(i + 1)
+      cell.font = { name: 'Calibri', size: 11, color: { argb: 'FF000000' } }
+      if (c.numFmt) cell.numFmt = c.numFmt
+      const fill = CELL_FILLS[i]
+      if (fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } }
+      const key = columns[i].key
+      cell.alignment = key === 'subject' || key === 'observations' || key === 'root_cause'
+        ? { horizontal: 'left', vertical: 'middle' }
+        : { horizontal: 'center', vertical: 'middle' }
+      cell.border = { left: thin, right: thin, bottom: thin }
+    })
+  })
+}
+
+/** Columns that the platform adds and the Excel did not have: kept in their own sheet so CASOS stays identical to the Excel. */
+function buildExtraSheet(workbook: Workbook, rows: Row[]) {
+  const extra = CASE_COLUMNS.filter((column) => !column.excel)
+  if (extra.length === 0) return
+  const columns = [CASE_COLUMNS.find((column) => column.key === 'request_id')!, ...extra]
+  const sheet = workbook.addWorksheet('Datos adicionales', { views: [{ state: 'frozen', ySplit: 1 }] })
+  const cells = rows.map((row) => columns.map((column) => cellValue(column, row)))
+  sheet.columns = columns.map((column, index) => ({ header: column.label, key: column.key, width: columnWidth(column.label, cells.map((r) => r[index].value)) }))
+  cells.forEach((rowCells) => {
+    const added = sheet.addRow(rowCells.map((c) => c.value))
+    rowCells.forEach((c, index) => { if (c.numFmt) added.getCell(index + 1).numFmt = c.numFmt })
+  })
+  styleHeader(sheet.getRow(1))
+  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } }
 }
 
 /** Browser download of the workbook (the file never goes through a server). */

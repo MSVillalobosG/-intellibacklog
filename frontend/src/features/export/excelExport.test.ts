@@ -50,20 +50,29 @@ describe('exportación a Excel', () => {
       summary: { generatedBy: 'Líder', generatedAt: new Date('2026-01-15T14:05:00Z'), filters: ['APLICACIÓN contiene "GEST"'], indicators: [{ label: 'Casos abiertos', value: 12 }], lists: [{ title: 'Casos por aplicación', rows: [{ name: 'GESTOR', count: 9 }] }] },
       history: [{ request_id: '100', created_at: '2026-01-15T14:05:00+00:00', event_type: 'CASE_CLOSED', field_label: 'Estado de gestión', old_value: 'Diagnostico SN2', new_value: 'Cerrada', description: 'Caso cerrado', actor_name: 'Ana' }],
     }))
-    expect(book.worksheets.map((s) => s.name)).toEqual(['CASOS', 'Resumen', 'Historial'])
+    expect(book.worksheets.map((s) => s.name)).toEqual(['CASOS', 'Datos adicionales', 'Resumen', 'Historial'])
     const sheet = book.getWorksheet('CASOS')!
     const headers = (sheet.getRow(1).values as string[]).slice(1)
-    expect(headers.slice(0, 26)).toEqual(EXCEL_ORDER_FOR_TEST)
-    expect(headers.length).toBe(CASE_COLUMNS.length)
-    expect(sheet.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 })
-    expect(sheet.autoFilter).toBeTruthy()
+    expect(headers).toEqual(EXCEL_ORDER_FOR_TEST)                       // solo las 26 columnas del Excel, en su orden
+    expect(sheet.views[0]).toMatchObject({ state: 'frozen', ySplit: 1, showGridLines: false })
     expect(sheet.rowCount).toBe(3)
+    // Formato del Excel original: encabezado con su color por columna y altura, anchos y celdas de color.
+    expect(sheet.getRow(1).height).toBeCloseTo(35.15)
+    expect((sheet.getRow(1).getCell(1).fill as { fgColor: { argb: string } }).fgColor.argb).toBe('FFB4C6E7')
+    expect((sheet.getRow(1).getCell(3).fill as { fgColor: { argb: string } }).fgColor.argb).toBe('FF92D050')
+    expect((sheet.getRow(1).getCell(16).fill as { fgColor: { argb: string } }).fgColor.argb).toBe('FFFF0000')
+    expect(sheet.getColumn(5).width).toBeCloseTo(95.45)
     const first = sheet.getRow(2)
-    expect(first.getCell(1).value).toBe('100')
+    expect(first.getCell(1).value).toBe(100)                             // IDSOLICITUD numérico, como en el Excel
+    expect((first.getCell(3).fill as { fgColor: { argb: string } }).fgColor.argb).toBe('FF8FAADC')
     expect(first.getCell(18).value).toBeInstanceOf(Date)
-    expect(first.getCell(18).numFmt).toBe(DATE_FORMAT)
+    expect(first.getCell(18).numFmt).toBe(DATE_FORMAT)                   // FECHA RECEPCION SN2 con hora
+    expect(first.getCell(6).numFmt).toBe(DAY_FORMAT)                     // FECHA DE ULTIMA GESTIÓN solo día
     expect(first.getCell(17).value).toBe(45.5)
     expect(first.getCell(14).value).toBe('Si')
+    expect(first.getCell(15).value).toBe('No')                           // ¿Se escalo a N3? sin escalar: «No», nunca vacío
+    const extra = book.getWorksheet('Datos adicionales')!
+    expect((extra.getRow(1).values as string[]).slice(1)).toEqual(['IDSOLICITUD', ...CASE_COLUMNS.filter((c) => !c.excel).map((c) => c.label)])
     expect(book.getWorksheet('Historial')!.getRow(2).getCell(3).value).toBe('Cierre')
     expect(book.getWorksheet('Resumen')!.getRow(4).getCell(2).value).toBe(2)
   })

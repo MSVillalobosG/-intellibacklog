@@ -6,9 +6,10 @@ import {
 import { Link } from 'react-router-dom'
 import ReassignDialog from './ReassignDialog'
 import { INCONSISTENCY_REASONS, queryInconsistencies } from './leaderService'
-import { DueBadge } from '../cases/components/CaseBadges'
+import { SlaBadge } from '../cases/components/CaseBadges'
 import { formatDateTime } from '../cases/data/caseDisplay'
-import { dueSemaphore } from '../cases/data/caseRules'
+import { slaFrom } from '../cases/data/caseRules'
+import { AppBadge } from '../cases/components/CaseBadges'
 import { useAsyncData } from '../../lib/useAsyncData'
 
 /** Rule 9: cases that need the leader's attention, one row per case and reason. */
@@ -69,13 +70,13 @@ function InconsistenciesPage() {
         <TableContainer component={Paper} variant="outlined" className="rounded-xl shadow-card">
           <Table size="small" aria-label="Casos con inconsistencias" sx={{ minWidth: 980 }}>
             <TableHead>
-              <TableRow sx={{ '& th': { backgroundColor: '#f8fafd', fontWeight: 600, whiteSpace: 'nowrap' } }}>
+              <TableRow sx={{ '& th': { backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 700, whiteSpace: 'nowrap' } }}>
                 <TableCell padding="checkbox">
                   <Checkbox size="small" checked={pageIds.length > 0 && pageIds.every((id) => selected.includes(id))} onChange={(e) => toggle(pageIds, e.target.checked)}
                     slotProps={{ input: { 'aria-label': 'Seleccionar todos los casos de la página' } }} />
                 </TableCell>
                 <TableCell># Caso</TableCell><TableCell>Motivo</TableCell><TableCell>Aplicación</TableCell><TableCell>Responsable</TableCell>
-                <TableCell>Estado de gestión</TableCell><TableCell>Estado en Helpeople</TableCell><TableCell>Última gestión</TableCell><TableCell>Plazo</TableCell>
+                <TableCell>Estado de gestión</TableCell><TableCell>Estado en Helpeople</TableCell><TableCell>Última gestión</TableCell><TableCell>Cumplimiento SLA</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -87,12 +88,12 @@ function InconsistenciesPage() {
                   </TableCell>
                   <TableCell className="whitespace-nowrap"><Link className="font-semibold text-brand hover:underline" to={`/cases/${row.id}`}>{row.request_id}</Link></TableCell>
                   <TableCell className="max-w-[300px] text-slate-800">{row.reason}</TableCell>
-                  <TableCell className="whitespace-nowrap">{row.application ?? '—'}</TableCell>
+                  <TableCell className="whitespace-nowrap"><AppBadge name={row.application ?? undefined} /></TableCell>
                   <TableCell className="whitespace-nowrap">{row.owner_name ?? 'Sin asignar'}</TableCell>
                   <TableCell className="whitespace-nowrap">{row.management_status ?? '—'}</TableCell>
                   <TableCell className="whitespace-nowrap">{row.helpeople_status ?? '—'}</TableCell>
                   <TableCell className="whitespace-nowrap text-muted">{formatDateTime(row.last_managed_at)}</TableCell>
-                  <TableCell><DueBadge status={dueSemaphore(row.due_eff, new Date(), row.status === 'Cerrado' || row.status === 'Anulado')} /></TableCell>
+                  <TableCell><SlaBadge status={slaFrom(row.sla_met)} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>

@@ -56,7 +56,7 @@ function CaseActionsBar({ supportCase, catalogs, canEdit, canReopen = false, can
   ]
 
   return (
-    <Box className="rounded-xl border border-line bg-white p-3 shadow-card" role="toolbar" aria-label="Acciones del caso">
+    <Box className="rounded-2xl border border-line bg-white px-4 py-3 shadow-card" role="toolbar" aria-label="Acciones del caso">
       <Box className="flex flex-wrap items-center gap-2">
         {buttons.map((button) => {
           const reason = !canEdit ? 'Solo el analista responsable puede ejecutar acciones sobre el caso.' : button.disabledReason
@@ -69,7 +69,7 @@ function CaseActionsBar({ supportCase, catalogs, canEdit, canReopen = false, can
                   startIcon={button.icon}
                   disabled={Boolean(reason)}
                   onClick={() => setActive(button.key)}
-                  sx={{ textTransform: 'none', fontWeight: 600, borderRadius: '8px', height: 36 }}
+                  sx={{ textTransform: 'none', fontWeight: 600, borderRadius: '10px', height: 40, px: 2, ...(button.key === 'close' ? { boxShadow: '0 2px 6px rgba(37,99,235,.35)' } : { borderColor: '#93b4f5', backgroundColor: '#ffffff', '&:hover': { backgroundColor: '#eaf1ff', borderColor: '#2563eb' } }) }}
                 >
                   {button.label}
                 </Button>

@@ -69,7 +69,7 @@ export const INCONSISTENCY_REASONS: { code: string; label: string }[] = [
   { code: 'estado_inferido_migracion', label: 'Estado inferido en la migración' },
   { code: 'sin_gestion', label: 'Abierto sin gestión' },
   { code: 'proveedor_sin_respuesta', label: 'Proveedor sin respuesta' },
-  { code: 'vencido_abierto', label: 'Vencido y abierto' },
+  { code: 'sla_no_cumple', label: 'No cumple SLA y sigue abierto' },
   { code: 'sin_dueno', label: 'Sin responsable' },
 ]
 
@@ -81,7 +81,7 @@ export async function queryInconsistencies(query: InconsistencyQuery): Promise<P
   const term = safeTerm(query.search)
   if (term) request = request.or(['request_id', 'subject', 'application', 'owner_name'].map((c) => `${c}.ilike.*${term}*`).join(','))
   const from = query.page * query.pageSize
-  const { data, count, error } = await request.order('due_eff', { ascending: true, nullsFirst: false }).order('request_id').order('reason_code').range(from, from + query.pageSize - 1)
+  const { data, count, error } = await request.order('request_id').order('reason_code').range(from, from + query.pageSize - 1)
   if (error) fail('No se pudieron cargar las inconsistencias', error)
   return { rows: data as Row[], total: count ?? 0 }
 }
@@ -106,6 +106,8 @@ export async function reassignCases(caseIds: string[], ownerId: string): Promise
 export type NamedCount = { name: string; count: number }
 export type DashboardMetrics = {
   open: number; due_soon: number; overdue: number; closed: number; closed_this_month: number
+  /** Cumplimiento SLA de Helpeople (Base SN1) de los abiertos. */
+  sla_cumple_open: number; sla_no_cumple_open: number; sla_sin_dato_open: number
   sla_pct: number | null; first_delivery_pct: number | null; technological_pct: number | null; non_technological_pct: number | null
   without_root_cause_pct: number | null; customer_affected: number; outage_minutes: number
   load_by_analyst: NamedCount[]; by_application: NamedCount[]; top_root_causes: NamedCount[]
@@ -158,4 +160,33 @@ export async function listImports(limit = 20): Promise<ImportRecord[]> {
   const { data, error } = await requireSupabase().from('imports').select('*').order('created_at', { ascending: false }).limit(limit)
   if (error) fail('No se pudo cargar el historial de importaciones', error)
   return data as ImportRecord[]
+}
+
+// ---------------------------------------------------------------------------- Cruce de Base SN1 con los casos de los analistas
+const OPEN_CASE_STATUSES = ['Asignado', 'En gestión', 'Pendiente de tercero', 'Escalado']
+export const SN1_STATES = ['Abierta', 'Aceptada', 'Pendiente por Aceptación', 'Suspendida', 'Cerrada', 'Anulada']
+export type CruceRow = { request_id: string; application: string | null; owner_name: string | null; status: string; sn1_status: string | null; mismatch: string | null }
+export type Sn1Cruce = { open: number; found: number; byState: Record<string, number>; otherStates: number; notFound: CruceRow[]; notFoundTotal: number; mismatches: CruceRow[]; mismatchTotal: number; lastLoadedAt: string | null }
+const CRUCE_COLUMNS = 'request_id, application, owner_name, status, sn1_status, mismatch'
+
+/** What the last Base SN1 load says about the cases still open: how many appear in it, in which SN1 state, which do not and which contradict N2. */
+export async function getSn1Cruce(): Promise<Sn1Cruce> {
+  const client = requireSupabase()
+  const open = () => client.from('sn1_cruce').select('request_id', { count: 'exact', head: true }).in('status', OPEN_CASE_STATUSES)
+  const [total, found, notFound, mismatch, last, ...states] = await Promise.all([
+    open(), open().eq('in_sn1', true),
+    client.from('sn1_cruce').select(CRUCE_COLUMNS, { count: 'exact' }).in('status', OPEN_CASE_STATUSES).eq('in_sn1', false).order('request_id').limit(50),
+    client.from('sn1_cruce').select(CRUCE_COLUMNS, { count: 'exact' }).not('mismatch', 'is', null).order('request_id').limit(50),
+    client.from('imports').select('finished_at').eq('type', 'helpeople').eq('status', 'terminada').order('finished_at', { ascending: false }).limit(1),
+    ...SN1_STATES.map((state) => open().eq('sn1_status', state)),
+  ])
+  for (const result of [total, found, notFound, mismatch, last, ...states]) if (result.error) fail('No se pudo cargar el cruce con la Base SN1', result.error)
+  const byState = Object.fromEntries(SN1_STATES.map((state, i) => [state, states[i].count ?? 0]))
+  const known = Object.values(byState).reduce((sum, n) => sum + n, 0)
+  return {
+    open: total.count ?? 0, found: found.count ?? 0, byState, otherStates: Math.max(0, (found.count ?? 0) - known),
+    notFound: (notFound.data ?? []) as CruceRow[], notFoundTotal: notFound.count ?? 0,
+    mismatches: (mismatch.data ?? []) as CruceRow[], mismatchTotal: mismatch.count ?? 0,
+    lastLoadedAt: ((last.data ?? [])[0] as Row | undefined)?.finished_at ?? null,
+  }
 }

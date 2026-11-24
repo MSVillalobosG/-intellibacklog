@@ -1,5 +1,7 @@
-import { useCallback, useState } from 'react'
-import { Alert, Box, Button, CircularProgress, MenuItem, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material'
+import { useCallback, useState, type ReactElement } from 'react'
+import { Alert, Box, Tab, Tabs, Button, CircularProgress, MenuItem, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material'
+import { useAuth } from '../auth/authContext'
+import { ApplicationsProvidersTab, CaseStatusesTab, ChangeHistoryTab, ErrorTypesTab, ManagementStatusesTab, RootCauseGroupsTab, YesNoTab } from './ListTabs'
 import { listParameters, updateParameter, type ParameterRow } from './adminService'
 import { useAsyncData } from '../../lib/useAsyncData'
 
@@ -58,7 +60,7 @@ function ParameterRowEditor({ row, spec, onSaved }: { row: ParameterRow; spec: S
   )
 }
 
-function ParametersPage() {
+function RulesTab() {
   const fetchParams = useCallback(() => listParameters(), [])
   const { data, loading, error, reload } = useAsyncData(fetchParams)
   return (
@@ -69,13 +71,42 @@ function ParametersPage() {
         : (
           <TableContainer component={Paper} variant="outlined" className="rounded-xl shadow-card">
             <Table size="small" aria-label="Parámetros">
-              <TableHead><TableRow sx={{ '& th': { backgroundColor: '#f8fafd', fontWeight: 600 } }}><TableCell>Parámetro</TableCell><TableCell>Valor</TableCell><TableCell /></TableRow></TableHead>
+              <TableHead><TableRow sx={{ '& th': { backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 700 } }}><TableCell>Parámetro</TableCell><TableCell>Valor</TableCell><TableCell /></TableRow></TableHead>
               <TableBody>
                 {(data ?? []).filter((row) => SPECS[row.key]).map((row) => <ParameterRowEditor key={`${row.key}-${row.value}`} row={row} spec={SPECS[row.key]} onSaved={() => reload(true)} />)}
               </TableBody>
             </Table>
           </TableContainer>
         )}
+    </Box>
+  )
+}
+
+
+type TabDef = { id: string; label: string; permission: 'catalogs.manage' | 'parameters.manage'; panel: () => ReactElement }
+const TABS: TabDef[] = [
+  { id: 'estados', label: 'Estados de gestión', permission: 'catalogs.manage', panel: () => <ManagementStatusesTab /> },
+  { id: 'aplicaciones', label: 'Aplicaciones y proveedores', permission: 'catalogs.manage', panel: () => <ApplicationsProvidersTab /> },
+  { id: 'errores', label: 'Tipos de error', permission: 'catalogs.manage', panel: () => <ErrorTypesTab /> },
+  { id: 'estadocaso', label: 'Estados del caso', permission: 'catalogs.manage', panel: () => <CaseStatusesTab /> },
+  { id: 'grupos', label: 'Grupos de causa raíz', permission: 'catalogs.manage', panel: () => <RootCauseGroupsTab /> },
+  { id: 'respuestas', label: 'Respuestas Sí / No', permission: 'catalogs.manage', panel: () => <YesNoTab /> },
+  { id: 'reglas', label: 'Reglas del sistema', permission: 'parameters.manage', panel: () => <RulesTab /> },
+  { id: 'historial', label: 'Historial de cambios', permission: 'catalogs.manage', panel: () => <ChangeHistoryTab /> },
+]
+
+/** Replaces the Excel `parametros` sheet: every list is editable and can grow; renaming also updates the cases that use the name. */
+function ParametersPage() {
+  const { can } = useAuth()
+  const tabs = TABS.filter((t) => can(t.permission))
+  const [tab, setTab] = useState(tabs[0]?.id ?? '')
+  return (
+    <Box className="space-y-4">
+      <Typography component="p" className="text-sm text-muted">Las listas que alimentan la ficha del caso y los indicadores. Se pueden renombrar y ampliar; nada se borra, se desactiva, y cada cambio queda en el historial.</Typography>
+      <Tabs value={tab} onChange={(_, next: string) => setTab(next)} variant="scrollable" scrollButtons="auto" aria-label="Parámetros">
+        {tabs.map((t) => <Tab key={t.id} value={t.id} label={t.label} id={`par-${t.id}`} aria-controls={`panel-par-${t.id}`} />)}
+      </Tabs>
+      {tabs.filter((t) => t.id === tab).map((t) => <Box key={t.id} role="tabpanel" id={`panel-par-${t.id}`} aria-labelledby={`par-${t.id}`}>{t.panel()}</Box>)}
     </Box>
   )
 }

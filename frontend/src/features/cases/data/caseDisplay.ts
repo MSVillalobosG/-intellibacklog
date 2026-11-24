@@ -23,7 +23,7 @@ export function sortValue(supportCase: SupportCase, key: SortKey): string | numb
     case 'status': return managementStatusOf(supportCase)
     case 'priority': return priorityRank[supportCase.operations?.priority ?? ''] ?? 0
     case 'lastManagedAt': return supportCase.dates?.lastManagedAt ?? ''
-    case 'due': return supportCase.dates?.dueDate ?? ''
+    case 'due': return supportCase.slaStatus ?? 'sin_dato'
     case 'closedAt': return supportCase.dates?.closedAt ?? ''
     case 'provider': return supportCase.operations?.providerName ?? ''
   }

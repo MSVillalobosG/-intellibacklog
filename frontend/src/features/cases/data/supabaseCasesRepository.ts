@@ -1,3 +1,4 @@
+import { slaFrom } from './caseRules'
 import { requireSupabase } from '../../../lib/supabase'
 import { FIELD_LABELS, formatValue } from './caseFields'
 import type { SortKey } from './caseDisplay'
@@ -85,6 +86,7 @@ function mapCase(row: Row, history?: CaseHistoryEvent[], sn1?: Sn1Info): Support
     },
     rootCause: { id: opt(m.root_cause_id), group: opt(m.root_cause_group), description: opt(m.root_cause) },
     origin: { source: ORIGIN_SOURCE[row.origin as string] ?? 'manual', sourceRecordId: row.id, flags: Array.isArray(row.migration_flags) ? row.migration_flags : undefined },
+    slaStatus: slaFrom(row.sla_met),
     history,
     sn1,
   }
@@ -96,7 +98,7 @@ function mapListRow(row: Row): SupportCase {
     id: row.id,
     identifiers: { requestId: opt(row.request_id), providerServiceNumber: opt(row.provider_service_number) },
     application: opt(row.application), applicationId: opt(row.application_id), subject: opt(row.subject), status: row.status,
-    dueStatus: opt(row.due_status),
+    dueStatus: opt(row.due_status), slaStatus: opt(row.sla_status),
     originalRequest: { affectedUser: opt(row.affected_user) },
     operations: {
       owner: opt(row.owner_name), ownerId: opt(row.owner_id), priority: opt(row.priority), currentManagementStatus: opt(row.management_status),
@@ -104,11 +106,12 @@ function mapListRow(row: Row): SupportCase {
     },
     dates: { dueDate: date(row.due_eff), lastManagedAt: date(row.last_managed_at), closedAt: date(row.closed_at), receivedByN2At: date(row.received_at) },
     origin: { source: ORIGIN_SOURCE[row.origin as string] ?? 'manual', sourceRecordId: row.id },
+    sn1: row.sn1_status == null ? undefined : { orderStatus: opt(row.sn1_status) },
   }
 }
 
 /** Columns of case_full that the specialized inboxes (pending, escalated, closed) show on top of case_list. */
-const FULL_EXTRAS = 'id, error_type, root_cause_group, root_cause, last_provider_response_at, escalated_to_n3_at, first_response_by_n2_at, solution_minutes, resolved_on_first_delivery, caused_outage, outage_minutes, correction_applied, customer_affected, migration_flags'
+const FULL_EXTRAS = 'id, observations, error_type, root_cause_group, root_cause, last_provider_response_at, escalated_to_n3_at, first_response_by_n2_at, solution_minutes, resolved_on_first_delivery, caused_outage, outage_minutes, correction_applied, customer_affected, migration_flags'
 
 /** Merges the extra case_full columns into a list row (dates keep their precision: no time is invented). */
 function withExtras(base: SupportCase, row: Row | undefined): SupportCase {
@@ -116,7 +119,7 @@ function withExtras(base: SupportCase, row: Row | undefined): SupportCase {
   const dateOnly = Array.isArray(row.migration_flags) && row.migration_flags.includes('fechas_sin_hora')
   return {
     ...base,
-    operations: { ...base.operations, errorType: opt(row.error_type), customerAffected: opt(row.customer_affected) },
+    operations: { ...base.operations, observations: opt(row.observations), errorType: opt(row.error_type), customerAffected: opt(row.customer_affected) },
     dates: {
       ...base.dates,
       lastProviderResponseAt: dateOf(row.last_provider_response_at, dateOnly), escalatedToN3At: dateOf(row.escalated_to_n3_at, dateOnly),
@@ -134,7 +137,7 @@ function withExtras(base: SupportCase, row: Row | undefined): SupportCase {
 const SORT_COLUMN: Record<SortKey, string> = {
   closedAt: 'closed_at', provider: 'provider_name',
   requestId: 'request_id', subject: 'subject', application: 'application', status: 'management_status',
-  priority: 'priority_rank', lastManagedAt: 'last_managed_at', due: 'due_eff',
+  priority: 'priority_rank', lastManagedAt: 'last_managed_at', due: 'sla_status',
 }
 
 /** Characters that PostgREST treats as filter syntax; they never matter for a text search. */
@@ -314,7 +317,7 @@ export const supabaseCasesRepository: CasesRepository = {
     if (query.status) request = request.eq('management_status', query.status)
     if (query.priority) request = request.eq('priority', query.priority)
     if (query.application) request = request.eq('application', query.application)
-    if (query.due) request = request.eq('due_status', query.due)
+    if (query.due) request = request.eq('sla_status', query.due)
     if (query.provider) request = request.eq('provider_name', query.provider)
     if (query.follow === 'n3') request = request.eq('escalated_to_n3', true)
     if (query.follow === 'stale' && query.staleDays !== undefined) {
@@ -349,13 +352,14 @@ export const supabaseCasesRepository: CasesRepository = {
       const q = client.from('case_list').select('id', { count: 'exact', head: true })
       return owner ? q.eq('owner_id', owner) : q
     }
-    const [views, overdue, dueSoon, withDueDate] = await Promise.all([
+    const open = (q: ReturnType<typeof base>) => q.in('status', ['Asignado', 'En gestión', 'Pendiente de tercero', 'Escalado'])
+    const [views, slaNoCumple, slaCumple, withSla] = await Promise.all([
       Promise.all(caseViews.map((view) => count((q) => q.in('status', view.statuses)))),
-      count((q) => q.eq('due_status', 'vencido')),
-      count((q) => q.in('due_status', ['hoy', 'dos_dias'])),
-      count((q) => q.neq('due_status', 'sin_fecha')),
+      count((q) => open(q).eq('sla_status', 'no_cumple')),
+      count((q) => open(q).eq('sla_status', 'cumple')),
+      count((q) => open(q).neq('sla_status', 'sin_dato')),
     ])
-    return { views: Object.fromEntries(caseViews.map((view, index) => [view.id, views[index]])) as CaseSummary['views'], overdue, dueSoon, withDueDate }
+    return { views: Object.fromEntries(caseViews.map((view, index) => [view.id, views[index]])) as CaseSummary['views'], slaNoCumple, slaCumple, withSla }
   },
 
   async getApplications(): Promise<string[]> {
@@ -420,7 +424,7 @@ export const supabaseCasesRepository: CasesRepository = {
     const [statuses, types, caseStatuses] = await Promise.all([
       client.from('management_statuses').select('name, category, is_closing').eq('is_active', true).order('sort_order'),
       client.from('error_types').select('name').eq('is_active', true).order('name'),
-      client.from('helpeople_statuses').select('name').order('sort_order'),
+      client.from('helpeople_statuses').select('name').eq('is_active', true).order('sort_order'),
     ])
     if (statuses.error) fail('No se pudieron cargar los estados de gestión', statuses.error)
     if (types.error) fail('No se pudieron cargar los tipos de error', types.error)

@@ -10,6 +10,9 @@ const p = await b.newPage({ viewport: { width: 1500, height: 1000 } })
 const errors = []; p.on('console', (m) => m.type() === 'error' && errors.push(m.text())); p.on('pageerror', (e) => errors.push(String(e)))
 let fails = 0; const ok = (n, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAIL'}  ${n} ${c ? '' : x}`) }
 await p.goto(`${DEMO}/`); await p.waitForSelector('table')
+const analista = ['IDSOLICITUD', 'ASUNTO DEL CASO', 'APLICACIÓN', 'ESTADO ACTUAL GESTIÓN', 'ESTADO CASO', 'ESTADO (Helpeople)', 'HELPDESK PROVEEDOR', 'Prioridad', 'FECHA DE ULTIMA GESTIÓN', 'Cumplimiento SLA']
+const heads = (await p.locator('thead th').allInnerTexts()).map((t) => t.trim())
+ok('la bandeja del analista muestra solo las columnas de trabajo (las 26 del Excel quedan para el equipo, la vista completa y la exportación)', JSON.stringify(heads.slice(1, 11)) === JSON.stringify(analista), JSON.stringify(heads))
 const views = [['Mis casos asignados', 'todos'], ['Casos pendientes', 'pendientes'], ['Casos escalados', 'escalados'], ['Resueltos y cerrados', 'cerrados']]
 for (const [label, id] of views) {
   await p.goto(`${DEMO}/?view=${id}`)
@@ -20,14 +23,14 @@ for (const [label, id] of views) {
   ok(`el contador del menú «${label}» (${n}) coincide con los resultados (${found})`, n === found)
 }
 await p.goto(`${DEMO}/`); await p.waitForSelector('table')
-ok('la vista principal muestra la columna Plazo', await p.getByRole('columnheader', { name: /Plazo/ }).isVisible())
-ok('los KPIs salen del resumen (Vencidos y Próximos a vencer)', await p.getByText('Vencidos').first().isVisible() && await p.getByText('Próximos a vencer').first().isVisible())
+ok('la vista principal muestra la columna Cumplimiento SLA (ya no Plazo)', await p.getByRole('columnheader', { name: /Cumplimiento SLA/ }).isVisible() && (await p.getByRole('columnheader', { name: /^Plazo$/ }).count()) === 0)
+ok('los KPIs de SLA salen del resumen (Cumplen / No cumplen SLA)', await p.getByText('No cumplen SLA').first().isVisible() && await p.getByText('Cumplen SLA', { exact: true }).first().isVisible())
 await p.getByLabel('Buscar casos').fill('DEMO-2026-002')
 await p.getByText('1 caso encontrado').waitFor()
 ok('la búsqueda filtra en la bandeja y se refleja en la URL', p.url().includes('q=DEMO-2026-002'))
 await p.getByRole('button', { name: 'Limpiar filtros' }).click(); await p.getByText('4 casos encontrados').waitFor()
 ok('limpiar filtros vacía el cuadro de búsqueda', (await p.getByLabel('Buscar casos').inputValue()) === '')
-await p.getByLabel('Plazo').click(); await p.getByRole('option', { name: 'Vencido' }).click()
+await p.getByLabel('Cumplimiento SLA').click(); await p.getByRole('option', { name: 'No cumple' }).click()
 await p.getByText(/No hay casos que coincidan/).waitFor()
 ok('el filtro de plazo se aplica (los casos demo no tienen vencimiento)', true)
 ok('sin errores de consola', errors.length === 0, JSON.stringify(errors.slice(0, 2)))

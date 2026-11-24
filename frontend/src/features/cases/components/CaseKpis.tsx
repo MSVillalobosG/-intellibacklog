@@ -16,14 +16,14 @@ export function KpiCard({ label, value, help }: { label: string; value: ReactNod
 /** Indicators computed by the server with the same filters as the inbox views. */
 function CaseKpis({ summary }: { summary: CaseSummary }) {
   const { views } = summary
-  // Without any open case that carries a due date, "0" would be a made-up figure: it cannot be calculated.
-  const hasDeadlines = summary.withDueDate > 0
-  const noDeadlineHelp = 'No disponible: ningún caso abierto tiene fecha de vencimiento (se importa de Helpeople).'
+  // Without any open case that carries the SLA datum, "0" would be a made-up figure: it cannot be calculated.
+  const hasSla = summary.withSla > 0
+  const noSlaHelp = 'No disponible: ningún caso abierto trae Cumplimiento SLA (se carga con la Base SN1).'
   const kpis = [
     { label: 'Mis casos activos', value: views.todos + views.pendientes + views.escalados, help: 'Asignados a ti, sin cierre ni anulación.' },
     { label: 'Pendientes de respuesta', value: views.pendientes, help: 'A la espera de un usuario, infraestructura u operadores.' },
-    { label: 'Próximos a vencer', value: hasDeadlines ? summary.dueSoon : '—', help: hasDeadlines ? 'Vencen hoy o en los próximos 2 días.' : noDeadlineHelp },
-    { label: 'Vencidos', value: hasDeadlines ? summary.overdue : '—', help: hasDeadlines ? 'Pasó la fecha de vencimiento de Helpeople y siguen abiertos.' : noDeadlineHelp },
+    { label: 'Cumplen SLA', value: hasSla ? summary.slaCumple : '—', help: hasSla ? 'Abiertos con «Cumple» en Cumplimiento SLA de la Base SN1.' : noSlaHelp },
+    { label: 'No cumplen SLA', value: hasSla ? summary.slaNoCumple : '—', help: hasSla ? 'Abiertos con «No Cumple» en Cumplimiento SLA de la Base SN1.' : noSlaHelp },
   ]
 
   return (

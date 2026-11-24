@@ -14,7 +14,7 @@ p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'content-range', 'content-type': 'application/json' }
 let fails = 0; const ok = (n, c, x = '') => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAIL'}  ${n} ${c ? '' : x}`) }
 const perms = ['cases.read.team', 'cases.create', 'cases.assign', 'audit.read.team', 'reports.read', 'cases.manage.team', 'cases.reopen', 'cases.void']
-const metrics = { open: 12, due_soon: 3, overdue: 2, closed: 30, closed_this_month: 4, sla_pct: 88.5, first_delivery_pct: 74.2, technological_pct: 40, non_technological_pct: 60, without_root_cause_pct: 5.5, customer_affected: 6, outage_minutes: 125,
+const metrics = { open: 12, due_soon: 3, overdue: 2, sla_cumple_open: 7, sla_no_cumple_open: 4, sla_sin_dato_open: 1, closed: 30, closed_this_month: 4, sla_pct: 88.5, first_delivery_pct: 74.2, technological_pct: 40, non_technological_pct: 60, without_root_cause_pct: 5.5, customer_affected: 6, outage_minutes: 125,
   load_by_analyst: [{ name: 'Analista Uno', count: 7 }, { name: 'Analista Dos', count: 5 }], by_application: [{ name: 'GESTOR', count: 9 }, { name: 'SIFI', count: 6 }], top_root_causes: [{ name: 'Falla de aplicación - prueba', count: 8 }], monthly_trend: [{ month: '2026-09', received: 10, closed: 8 }, { month: '2026-10', received: 14, closed: 12 }] }
 const incRow = (i) => ({ id: `c${i}`, request_id: `REQ-${i}`, subject: 'x', application: 'GESTOR', status: 'En gestión', owner_name: null, management_status: 'Diagnostico SN2', helpeople_status: 'Cerrada', due_eff: '2026-10-01T10:00:00+00:00', last_managed_at: null, reason_code: 'sin_dueno', reason: 'Sin responsable asignado' })
 await p.route('http://localhost:54321/**', async (route) => {
@@ -55,7 +55,7 @@ ok('el menú del líder incluye Tablero, Vista completa e Inconsistencias', awai
 ok('el líder no ve la gestión de usuarios (admin)', (await p.getByText('Gestión de usuarios').count()) === 0)
 // tablero
 await p.getByRole('link', { name: 'Tablero' }).click(); await p.getByText('Casos abiertos', { exact: true }).waitFor()
-ok('el tablero muestra los indicadores de la base', await p.getByText('88,5 %').isVisible() && await p.getByText('Vencidos', { exact: true }).first().isVisible() && await p.getByText('Cerrados en el mes').isVisible())
+ok('el tablero muestra los indicadores de la base', await p.getByText('88,5 %').isVisible() && await p.getByText('Abiertos que no cumplen SLA', { exact: true }).first().isVisible() && await p.getByText('Cerrados en el mes').isVisible())
 ok('hay gráficos y cada uno tiene su tabla de datos', (await p.locator('details summary', { hasText: 'Ver datos' }).count()) === 5 && (await p.locator('svg.recharts-surface').count()) >= 5)
 await p.getByLabel('Aplicación', { exact: true }).click(); await p.getByRole('option', { name: 'SIFI' }).click(); await p.waitForTimeout(500)
 ok('los filtros del tablero viajan como parámetros de la función', calls.some((c) => c.path.endsWith('/dashboard_metrics') && c.body.p_application === 'SIFI'))

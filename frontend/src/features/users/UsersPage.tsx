@@ -93,7 +93,7 @@ function UsersPage() {
         <TableContainer component={Paper} variant="outlined" className="rounded-xl shadow-card">
           <Table size="small" aria-label="Usuarios" sx={{ minWidth: 860 }}>
             <TableHead>
-              <TableRow sx={{ '& th': { backgroundColor: '#f8fafd', fontWeight: 600 } }}>
+              <TableRow sx={{ '& th': { backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 700 } }}>
                 <TableCell>Nombre</TableCell><TableCell>Usuario</TableCell><TableCell>Correo</TableCell><TableCell>Rol</TableCell>
                 <TableCell>Último acceso</TableCell><TableCell>Activo</TableCell><TableCell align="right">Acciones</TableCell>
               </TableRow>

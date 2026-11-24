@@ -12,18 +12,34 @@ cd /d "%~dp0"
 if exist "config-local.cmd" call "config-local.cmd"
 if not defined INGEST_URL goto :sin_config
 if not defined INGEST_TOKEN goto :sin_config
+rem --- Python: el mismo que usa instalar.cmd (primero el lanzador 'py -3', si no 'python'), para que pywin32 este instalado
+rem     en ese mismo Python aunque se haya cambiado de version. Se descarta el acceso directo de Microsoft Store si no responde.
+rem Si config-local.cmd define PY (por ejemplo  set "PY=py -3.13" ), se usa ese Python y no se busca otro.
+if defined PY goto :python_listo
+where py >nul 2>&1
+if errorlevel 1 goto :probar_python
+py -3 --version >nul 2>&1
+if errorlevel 1 goto :probar_python
+set "PY=py -3"
+goto :python_listo
+:probar_python
 where python >nul 2>&1
-if errorlevel 1 (
-  echo No se encontro Python en el PATH. Instalalo desde python.org y marca "Add to PATH".
-  pause
-  exit /b 1
-)
-python conector.py --vigilar %*
+if errorlevel 1 goto :sin_python
+python --version >nul 2>&1
+if errorlevel 1 goto :sin_python
+set "PY=python"
+:python_listo
+%PY% --version
+%PY% conector.py --vigilar %*
 echo.
 echo La vigilancia se detuvo. Revisa el mensaje de arriba.
 pause
 exit /b 0
 :sin_config
 echo Falta la configuracion. Crea config-local.cmd junto a vigilar.cmd con INGEST_URL e INGEST_TOKEN (ver las instrucciones al inicio de vigilar.cmd).
+pause
+exit /b 1
+:sin_python
+echo No se encontro Python 3 (ni 'py' ni 'python'). Instalalo desde python.org marcando "Add python.exe to PATH" y ejecuta instalar.cmd.
 pause
 exit /b 1

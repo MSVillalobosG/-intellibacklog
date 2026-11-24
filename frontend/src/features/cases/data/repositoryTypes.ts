@@ -13,7 +13,8 @@ export type CaseQuery = {
   status: string
   priority: string
   application: string
-  due: NonNullable<SupportCase['dueStatus']> | ''
+  /** Filtro de Cumplimiento SLA (el parámetro de la URL se sigue llamando «due»). */
+  due: NonNullable<SupportCase['slaStatus']> | ''
   /** Provider name (case_list.provider_name). */
   provider: string
   /** 'stale' = open and without management for `staleDays` days; 'n3' = escalated to N3. */
@@ -27,10 +28,12 @@ export type CasePage = { rows: SupportCase[]; total: number }
 /** Counters for the menu and the KPIs; they use the same filters as the inbox views. */
 export type CaseSummary = {
   views: Record<CaseViewId, number>
-  overdue: number
-  dueSoon: number
-  /** Open cases that carry a due date. Without any, "vencidos" and "próximos a vencer" cannot be calculated. */
-  withDueDate: number
+  /** Open cases that do NOT meet the Helpeople SLA (Base SN1 «Cumplimiento SLA» = No Cumple). */
+  slaNoCumple: number
+  /** Open cases that meet the Helpeople SLA. */
+  slaCumple: number
+  /** Open cases that carry the SLA datum. Without any, the SLA indicators cannot be calculated. */
+  withSla: number
 }
 
 /** Minimal case data used to calculate the analyst's indicators. */

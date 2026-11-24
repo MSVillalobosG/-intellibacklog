@@ -281,3 +281,70 @@ class PruebasSaludoDelAsunto(unittest.TestCase):
     def test_buen_dia_y_variantes_no_son_el_asunto_del_caso(self):
         for saludo in ("Buen día.", "Buen dia", "Buenos días", "Buenas tardes", "Buenas noches"):
             self.assertEqual(asunto_del_caso(f"{saludo}\n\nNo carga el reporte de cartera."), "No carga el reporte de cartera.", saludo)
+
+
+# Correos reales de asignación reenviados («RV:») a la carpeta: encabezado De/Enviados/Para/Asunto, línea separadora y espacios.
+REENVIO_PLANO = (
+    "\r\n\r\n________________________________\r\n"
+    "De: helpdeskcolombia@credicorpcapital.com <helpdeskcolombia@credicorpcapital.com>\r\n"
+    "Enviados: lunes, 23 de noviembre de 2026 16:19:56 (UTC-05:00) Bogota, Lima, Quito, Rio Branco\r\n"
+    "Para: Johnsson Sierra Martinez - GFT Technologies <jsierram@credicorpcapital.com>\r\n"
+    "Asunto: Asignación de Servicio No. 526354\r\n\r\n"
+    "Estimado(a), Johnsson Sierra Martinez\r\n\r\n"
+    "Le notificamos que la orden de servicio No.525518  ha sido asignada a ud, tenga en cuenta los siguientes detalles:\r\n\r\n"
+    "Usuario:LILIA INES MARTINEZ RAMIREZ\r\nTeléfono: 0 - EXT 0\r\nUbicación: Ultraserfinco\r\n\r\n"
+    "Descripción de la solicitud:\r\n\r\nTe confirmo pagina de consulta de Credicorp Capital Colombia\r\n\r\n\r\n\r\nCordialmente,\r\n"
+)
+REENVIO_HTML = (
+    '<html><body><div><p>&nbsp;</p></div><hr style="display:inline-block;width:98%"><div id="divRplyFwdMsg">'
+    "<b>De:</b> helpdeskcolombia@credicorpcapital.com &lt;helpdeskcolombia@credicorpcapital.com&gt;<br>"
+    "<b>Enviados:</b> lunes, 23 de noviembre de 2026 16:46:00 (UTC-05:00) Bogota<br>"
+    "<b>Para:</b> Johnsson Sierra Martinez - GFT Technologies &lt;jsierram@credicorpcapital.com&gt;<br>"
+    "<b>Asunto:</b> Asignación de Servicio No. 526394</div><div>&nbsp;</div>"
+    "<p>Estimado(a), Johnsson Sierra Martinez</p><p>Le notificamos que la orden de servicio No.525558&nbsp; ha sido asignada a ud</p>"
+    "<p>Usuario:Stephany Andrea Ortiz Garzon<br>Teléfono: - EXT<br>Ubicación: colombia</p><p>Descripción de la solicitud:</p>"
+    "<p>&nbsp;</p><p>&nbsp;</p><p>Buen día,</p><p>&nbsp;</p><p>Agradezco su colaboración generando un reporte de los fondos de Fonval.</p>"
+    "</body></html>"
+)
+
+
+class PruebasCorreoReenviado(unittest.TestCase):
+    def test_reenvio_en_texto_plano(self):
+        m = armar_mensaje(message_id="<r1@x>", recibido_iso=None, asunto="RV: Asignación de Servicio No. 526354", cuerpo=REENVIO_PLANO,
+                          destinatario=None, patrones=PATRONES)
+        self.assertEqual((m["request_id"], m["order_number"]), ("526354", "525518"))
+        self.assertEqual(m["owner_name"], "Johnsson Sierra Martinez")          # el analista del saludo, no quien reenvía
+        self.assertEqual(m["affected_user"], "LILIA INES MARTINEZ RAMIREZ")
+        self.assertEqual(m["location"], "Ultraserfinco")
+        self.assertIsNone(m["phone"])                                          # «0 - EXT 0» es el teléfono vacío de Helpeople
+        self.assertEqual(m["case_subject"], "Te confirmo pagina de consulta de Credicorp Capital Colombia")
+        self.assertIn("De: helpdeskcolombia", m["metadata"]["body_text"])     # el cuerpo completo se conserva tal cual
+
+    def test_reenvio_en_html_con_lineas_y_espacios(self):
+        m = armar_mensaje(message_id="<r2@x>", recibido_iso=None, asunto="RV: Asignación de Servicio No. 526394", cuerpo="",
+                          html=REENVIO_HTML, destinatario=None, patrones=PATRONES)
+        self.assertEqual((m["request_id"], m["order_number"]), ("526394", "525558"))
+        self.assertEqual(m["owner_name"], "Johnsson Sierra Martinez")
+        self.assertEqual(m["affected_user"], "Stephany Andrea Ortiz Garzon")
+        self.assertIsNone(m["phone"])
+        self.assertEqual(m["case_subject"], "Agradezco su colaboración generando un reporte de los fondos de Fonval.")
+        self.assertFalse(m["description"].startswith("\n"))
+
+    def test_comentario_de_quien_reenvia_no_se_toma_como_dato(self):
+        cuerpo = "Usuario: alguien que comenta\nEstimado(a), Otra Persona\n\n" + REENVIO_PLANO
+        m = armar_mensaje(message_id="<r3@x>", recibido_iso=None, asunto="RV: Asignación de Servicio No. 526354", cuerpo=cuerpo,
+                          destinatario=None, patrones=PATRONES)
+        self.assertEqual(m["affected_user"], "LILIA INES MARTINEZ RAMIREZ")
+        self.assertEqual(m["owner_name"], "Johnsson Sierra Martinez")
+
+    def test_reenvio_doble_lee_el_correo_original(self):
+        doble = ("________________\nDe: Otra Persona <otra@x.com>\nEnviado: martes\nPara: Milton <m@x.com>\nAsunto: RV: Asignación\n\n"
+                 "mira este\n" + REENVIO_PLANO)
+        m = armar_mensaje(message_id="<r4@x>", recibido_iso=None, asunto="RV: RV: Asignación de Servicio No. 526354", cuerpo=doble,
+                          destinatario=None, patrones=PATRONES)
+        self.assertEqual((m["request_id"], m["owner_name"]), ("526354", "Johnsson Sierra Martinez"))
+
+    def test_correo_directo_no_cambia(self):
+        m = correo("Estimado(a), Johann Fernando Pitto Giraldo")
+        self.assertEqual(m["owner_name"], "Johann Fernando Pitto Giraldo")
+        self.assertEqual(m["phone"], "1111 - EXT 1111")

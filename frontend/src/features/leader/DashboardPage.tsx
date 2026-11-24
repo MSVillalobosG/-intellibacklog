@@ -102,10 +102,10 @@ function DashboardPage() {
         <>
           <section aria-label="Indicadores" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Kpi label="Casos abiertos" value={num(m.open)} help="Asignados, en gestión, pendientes o escalados." />
-            <Kpi label="Vencen hoy o mañana" value={num(m.due_soon)} help="Abiertos con plazo de Helpeople próximo." />
-            <Kpi label="Vencidos" value={num(m.overdue)} help="Pasó el plazo y siguen abiertos." />
+            <Kpi label="Abiertos que cumplen SLA" value={num(m.sla_cumple_open)} help="«Cumple» en Cumplimiento SLA de la Base SN1." />
+            <Kpi label="Abiertos que no cumplen SLA" value={num(m.sla_no_cumple_open)} help={`«No Cumple» en la Base SN1. ${num(m.sla_sin_dato_open)} abiertos aún sin dato de SLA.`} />
             <Kpi label="Cerrados en el mes" value={num(m.closed_this_month)} help={`${num(m.closed)} cerrados en total con estos filtros.`} />
-            <Kpi label="Cumplimiento SLA" value={pct(m.sla_pct)} help="Cerrados dentro del plazo de Helpeople." />
+            <Kpi label="Cumplimiento SLA" value={pct(m.sla_pct)} help="% de casos con «Cumple» entre los que traen el dato en la Base SN1." />
             <Kpi label="Resueltos en primera entrega" value={pct(m.first_delivery_pct)} help="Sobre los cerrados con el dato registrado." />
             <Kpi label="Cerrados sin causa raíz" value={pct(m.without_root_cause_pct)} help="Sobre el total de cerrados." />
             <Kpi label="Afectaron al cliente" value={num(m.customer_affected)} help={`${num(Number(m.outage_minutes))} min de indisponibilidad.`} />

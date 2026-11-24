@@ -1,5 +1,5 @@
 import type { SupportCase } from '../types/SupportCase'
-import { DUE_LABELS } from '../data/caseRules'
+import { DUE_LABELS, SLA_LABELS } from '../data/caseRules'
 import FlagIcon from '@mui/icons-material/Flag'
 import type { CasePriority } from '../types/SupportCase'
 
@@ -44,4 +44,26 @@ const dueTone: Record<NonNullable<SupportCase['dueStatus']>, string> = {
 export function DueBadge({ status }: { status?: SupportCase['dueStatus'] }) {
   const value = status ?? 'sin_fecha'
   return <span className={`inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${dueTone[value]}`}>{value === 'sin_fecha' ? '—' : DUE_LABELS[value]}</span>
+}
+
+const APP_TONES = [
+  'bg-blue-50 text-blue-700 ring-blue-200', 'bg-emerald-50 text-emerald-700 ring-emerald-200', 'bg-violet-50 text-violet-700 ring-violet-200',
+  'bg-amber-50 text-amber-800 ring-amber-200', 'bg-cyan-50 text-cyan-700 ring-cyan-200', 'bg-rose-50 text-rose-700 ring-rose-200',
+  'bg-indigo-50 text-indigo-700 ring-indigo-200', 'bg-teal-50 text-teal-700 ring-teal-200', 'bg-orange-50 text-orange-700 ring-orange-200',
+]
+
+/** Application as a coloured badge; the colour is derived from the name, so the same application always has the same colour. */
+export function AppBadge({ name }: { name?: string }) {
+  if (!name) return <span className="text-muted">—</span>
+  let hash = 0
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  return <span className={`inline-flex max-w-full items-center truncate rounded-md px-2 py-0.5 text-xs font-bold tracking-wide ring-1 ${APP_TONES[hash % APP_TONES.length]}`}>{name}</span>
+}
+
+const slaTone = { cumple: 'border-green-300 bg-green-50 text-green-700', no_cumple: 'border-red-300 bg-red-50 text-red-700' } as const
+
+/** Cumplimiento SLA de Helpeople (Base SN1): «Cumple» en verde, «No cumple» en rojo; sin dato, «—». */
+export function SlaBadge({ status }: { status?: SupportCase['slaStatus'] }) {
+  if (!status || status === 'sin_dato') return <span className="text-muted" title="La solicitud aún no trae Cumplimiento SLA en la Base SN1">—</span>
+  return <span className={`inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${slaTone[status]}`}>{SLA_LABELS[status]}</span>
 }

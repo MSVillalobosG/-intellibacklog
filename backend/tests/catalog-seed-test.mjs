@@ -95,7 +95,10 @@ const reasons = async (code) => (await asLeader(`select count(*)::int n from pub
 check('inconsistencia: cerrado en la plataforma y abierto/suspendido en Helpeople (2)', (await reasons('cerrado_helpeople_abierto')) === 2)
 check('inconsistencia: abierto en la plataforma y cerrado en Helpeople (2)', (await reasons('abierto_helpeople_cerrado')) === 2)
 check('inconsistencia: cerrado sin causa raíz (3) y con cierre incompleto (1)', (await reasons('cerrado_sin_causa_raiz')) === 3 && (await reasons('cierre_incompleto')) === 1)
-check('inconsistencia: abiertos vencidos (3), sin gestión (más de 5 días) y sin responsable (2)', (await reasons('vencido_abierto')) === 3 && (await reasons('sin_gestion')) >= 2 && (await reasons('sin_dueno')) === 2)
+const noCumplenAbiertos = (await asLeader(`select count(*)::int n from public.cases where voided_at is null and sla_met = false and status in ('Asignado','En gestión','Pendiente de tercero','Escalado')`))[0].n
+check('inconsistencia: abiertos que no cumplen SLA según Helpeople (uno por caso), sin gestión (más de 5 días) y sin responsable (2); ya no hay motivo por vencimiento',
+  (await reasons('sla_no_cumple')) === noCumplenAbiertos && (await reasons('vencido_abierto')) === 0 && (await reasons('sin_gestion')) >= 2 && (await reasons('sin_dueno')) === 2,
+  JSON.stringify([await reasons('sla_no_cumple'), noCumplenAbiertos]))
 check('inconsistencia: escalado al proveedor sin respuesta reciente (2)', (await reasons('proveedor_sin_respuesta')) === 2)
 check('los casos anulados no aparecen en inconsistencias', (await asLeader(`select count(*)::int n from public.case_inconsistencies where request_id = 'DEMO-2026-040'`))[0].n === 0)
 await db.query(`update public.app_parameters set value='30' where key='days_without_management'`)

@@ -15,7 +15,8 @@ const ok = (n, c) => { if (!c) fails++; console.log(`${c ? 'PASS' : 'FAIL'}  ${n
 await p.goto(`${DEMO}/cases/demo-case-001`)
 await p.getByRole('tab', { name: /Gestión/ }).waitFor()
 ok('muestra la barra de acciones y las pestañas', await p.getByRole('toolbar', { name: 'Acciones del caso' }).isVisible() && await p.getByRole('tab', { name: /Historial/ }).isVisible())
-ok('la sección A muestra el plazo y el ESTADO original de Helpeople', await p.getByText('ESTADO original de Helpeople').first().isVisible() && await p.getByText('Plazo (vencimiento)').first().isVisible())
+{ const b = p.getByRole('button', { name: /Datos de la solicitud/, expanded: false }); if (await b.count()) await b.click() }
+ok('los datos de la solicitud muestran el plazo y el ESTADO original de Helpeople', await p.getByText('ESTADO ORDEN de Base SN1 (Helpeople)').first().isVisible() && await p.getByText('FECHA VENCIMIENTO SOLICITUD').first().isVisible())
 ok('cada operación una sola vez: ya no hay «Cambiar estado» ni «Resumen de gestión» ni IntelliAssist en la ficha', (await p.getByRole('button', { name: 'Cambiar estado' }).count()) === 0 && (await p.getByText('Resumen de gestión').count()) === 0 && (await p.getByText('IntelliAssist').count()) === 0)
 ok('"Respuesta del proveedor" está deshabilitado si no hay escalamiento', await p.getByRole('button', { name: 'Respuesta del proveedor' }).isDisabled())
 // novedad

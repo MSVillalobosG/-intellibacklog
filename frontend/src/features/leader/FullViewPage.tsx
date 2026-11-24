@@ -9,6 +9,7 @@ import ExportButton from '../export/ExportButton'
 import { CASE_COLUMNS, type ColumnDef } from './columns'
 import { queryFull, type ColumnFilter, type FullQuery } from './leaderService'
 import { formatDateTime } from '../cases/data/caseDisplay'
+import { AppBadge } from '../cases/components/CaseBadges'
 import { useAsyncData } from '../../lib/useAsyncData'
 
 const STORAGE_KEY = 'intellibacklog.fullview.columns.v1'
@@ -121,7 +122,7 @@ function FullViewPage() {
             <TableHead>
               <TableRow>
                 {columns.map((column) => (
-                  <TableCell key={column.key} sx={{ backgroundColor: '#f8fafd', fontWeight: 600, whiteSpace: 'nowrap', maxWidth: 220 }} title={column.label}>
+                  <TableCell key={column.key} sx={{ backgroundColor: '#1d4ed8', color: '#ffffff', fontWeight: 700, whiteSpace: 'nowrap', maxWidth: 220 }} title={column.label}>
                     <TableSortLabel active={sort.key === column.key} direction={sort.key === column.key ? sort.direction : 'asc'}
                       onClick={() => { setSort((s) => ({ key: column.key, direction: s.key === column.key && s.direction === 'asc' ? 'desc' : 'asc' })); setPage(0) }}>
                       <span className="block max-w-[190px] truncate">{column.label}</span>
@@ -146,8 +147,8 @@ function FullViewPage() {
                 <TableRow key={row.id} hover tabIndex={0} className="cursor-pointer" onClick={() => navigate(`/cases/${row.id}`)}
                   onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/cases/${row.id}`) }}>
                   {columns.map((column) => (
-                    <TableCell key={column.key} className={column.key === 'observations' || column.key === 'subject' ? 'max-w-[280px] truncate' : 'whitespace-nowrap'} title={column.key === 'observations' ? String(row[column.key] ?? '') : undefined}>
-                      {cell(column, row[column.key])}
+                    <TableCell key={column.key} className={column.key === 'observations' || column.key === 'subject' ? 'max-w-[280px] truncate' : `whitespace-nowrap${column.key === 'request_id' ? ' font-bold text-brand-dark' : ''}`} title={column.key === 'observations' || column.key === 'subject' ? String(row[column.key] ?? '') : undefined}>
+                      {column.key === 'application' && row[column.key] ? <AppBadge name={String(row[column.key])} /> : cell(column, row[column.key])}
                     </TableCell>
                   ))}
                 </TableRow>

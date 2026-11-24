@@ -1,11 +1,15 @@
 import { Alert, Box, Typography } from '@mui/material'
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined'
+import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined'
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined'
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined'
+import LayersOutlinedIcon from '@mui/icons-material/LayersOutlined'
+import TagOutlinedIcon from '@mui/icons-material/TagOutlined'
+import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined'
 import { formatDateTime } from '../data/caseDisplay'
-import { DUE_LABELS, dueSemaphore } from '../data/caseRules'
 import type { CaseOrigin, SupportCase } from '../types/SupportCase'
 import CollapsibleSection from './CollapsibleSection'
-import { SourceTag, type FieldSource } from './FieldSource'
 
 /** Where the record came from. The repository only distinguishes these origins; nothing here pretends a sync happened. */
 const ORIGIN_TEXT: Record<CaseOrigin['source'], string> = {
@@ -15,13 +19,35 @@ const ORIGIN_TEXT: Record<CaseOrigin['source'], string> = {
   demo: 'Dato de demostración: no proviene de Outlook ni de Helpeople.',
 }
 
-function Item({ label, children, source, wide = false }: { label: string; children: React.ReactNode; source: FieldSource; wide?: boolean }) {
+type Tone = 'blue' | 'purple' | 'green'
+const TONES: Record<Tone, { tile: string; head: string; body: string; title: string }> = {
+  blue: { tile: 'bg-blue-100 text-blue-700', head: 'bg-gradient-to-r from-blue-100 to-blue-50', body: 'bg-blue-50/40', title: 'text-blue-900' },
+  purple: { tile: 'bg-violet-100 text-violet-700', head: 'bg-gradient-to-r from-violet-100 to-violet-50', body: 'bg-violet-50/40', title: 'text-violet-900' },
+  green: { tile: 'bg-emerald-100 text-emerald-700', head: 'bg-gradient-to-r from-emerald-100 to-emerald-50', body: 'bg-emerald-50/40', title: 'text-emerald-900' },
+}
+
+function Item({ label, hint, icon, tone = 'blue', children }: { label: string; hint?: string; icon?: React.ReactNode; tone?: Tone; children: React.ReactNode }) {
   return (
-    <Box className={`min-w-0 ${wide ? 'sm:col-span-2 xl:col-span-3' : ''}`}>
-      <Typography component="dt" variant="caption" className="flex items-center gap-1 font-medium uppercase tracking-wide text-slate-500">
-        {label}<LockOutlinedIcon sx={{ fontSize: 12 }} titleAccess="Solo lectura" /><SourceTag source={source} />
-      </Typography>
-      <Typography component="dd" variant="body2" className="m-0 mt-1 break-words font-medium text-slate-900">{children}</Typography>
+    <Box className="flex min-w-0 gap-2.5 rounded-lg bg-white/80 p-2 ring-1 ring-black/5">
+      <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${TONES[tone].tile} [&_svg]:text-[19px]`} aria-hidden>{icon ?? <DescriptionOutlinedIcon />}</span>
+      <Box className="min-w-0">
+        <Typography component="dt" className="block text-[12px] font-medium leading-tight text-slate-600">{label}</Typography>
+        {hint && <Typography component="p" className="m-0 text-[11px] leading-tight text-slate-400">{hint}</Typography>}
+        <Typography component="dd" className="m-0 mt-0.5 break-words text-[14px] font-bold leading-snug text-brand-dark">{children}</Typography>
+      </Box>
+    </Box>
+  )
+}
+
+/** One coloured block of the request data (presentation only). */
+function Group({ title, icon, tone, children }: { title: string; icon: React.ReactNode; tone: Tone; children: React.ReactNode }) {
+  const t = TONES[tone]
+  return (
+    <Box component="section" className="overflow-hidden rounded-xl border border-line bg-white shadow-card">
+      <Typography component="h4" className={`m-0 flex items-center gap-2 px-3 py-2 text-[14px] font-bold ${t.head} ${t.title} [&_svg]:text-[20px]`}>{icon}{title}</Typography>
+      <Box component="dl" className={`m-0 grid grid-cols-1 gap-x-4 gap-y-4 px-3 py-3 sm:grid-cols-2 2xl:grid-cols-3 ${t.body}`}>
+        {children}
+      </Box>
     </Box>
   )
 }
@@ -32,43 +58,40 @@ function Item({ label, children, source, wide = false }: { label: string; childr
  * XLOOKUPs on Base SN1 (Helpeople). Affected user and description come from the mail when the case arrived by Outlook and from
  * Helpeople otherwise. A value that is not available says so; no other status or date is shown in its place.
  */
-function CaseRequestSection({ supportCase, closed }: { supportCase: SupportCase; closed: boolean }) {
+// `closed` se conserva en la firma (lo pasa la ficha) aunque ya no se calcula ningún vencimiento aquí.
+function CaseRequestSection({ supportCase }: { supportCase: SupportCase; closed?: boolean }) {
   const origin = supportCase.origin?.source
-  const requestSource: FieldSource = origin === 'outlook' ? 'outlook' : 'helpeople'
-  const due = supportCase.dates?.dueDate
   const sn1 = supportCase.sn1
-  const ops = supportCase.operations
-  const semaphore = dueSemaphore(due, new Date(), closed)
   const NA = 'No disponible'
   const flags = supportCase.origin?.flags ?? []
   return (
     <CollapsibleSection
-      title="A · Información de la solicitud"
-      subtitle="Solo consulta: ningún dato de esta sección se pide ni se edita."
-      icon={<AssignmentOutlinedIcon />} collapsible={false}
+      title="Datos de la solicitud"
+      subtitle="Solo consulta: con los nombres de las columnas del Excel (Base SN1). Ningún dato de aquí se edita."
+      icon={<AssignmentOutlinedIcon />}
     >
-      <Box component="dl" className="m-0 grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
-        <Item source="outlook" label="ID de solicitud (IDSOLICITUD)">{supportCase.identifiers?.requestId ?? NA}</Item>
-        <Item source="outlook" label="Asunto del caso">{supportCase.subject ?? NA}</Item>
-        <Item source="helpeople" label="Aplicación">{supportCase.application ?? NA}</Item>
-        <Item source="helpeople" label="Dueño del caso (analista N2 asignado)">{ops?.owner ?? 'Sin asignar'}</Item>
-        <Item source={requestSource} label="Usuario afectado">{supportCase.originalRequest?.affectedUser ?? NA}</Item>
-        <Item source="helpeople" label="ESTADO original de Helpeople">{sn1?.orderStatus ?? NA}</Item>
-        <Item source="helpeople" label="Fecha de recepción N2">{supportCase.dates?.receivedByN2At ? formatDateTime(supportCase.dates.receivedByN2At) : NA}</Item>
-        <Item source={requestSource} label="Orden de servicio (# ORDEN SERVICIO)">{supportCase.identifiers?.orderNumber ?? NA}</Item>
-        <Item source="helpeople" label="Plazo (vencimiento)">{due ? `${DUE_LABELS[semaphore]} · ${formatDateTime(due)}` : DUE_LABELS.sin_fecha}</Item>
-        <Item source="helpeople" label="Inicio de ORS en SN1 (no es la recepción de N2)">{sn1?.startedAt ? formatDateTime(sn1.startedAt) : NA}</Item>
-        <Item source="helpeople" label="Cierre de la orden en SN1 (no es el cierre de N2)">{sn1?.closedAt ? formatDateTime(sn1.closedAt) : NA}</Item>
-        <Item source="helpeople" label="Cumplimiento SLA (Helpeople)">{sn1?.slaCompliance ?? NA}</Item>
-        <Item source="helpeople" label="Radicado por (USUARIO RADICA, SN1)">{sn1?.filedBy ?? NA}</Item>
-        <Item source="helpeople" label="Responsable de la OT (SN1)">{sn1?.responsibleName ?? NA}</Item>
-        {ops?.emailOwnerName && <Item source="outlook" label="Analista indicado en el correo">{ops.emailOwnerName}</Item>}
-        {ops?.legacyOwner && <Item source="helpeople" label="Dueño en el Excel histórico">{ops.legacyOwner}</Item>}
-        <Item source={requestSource} label="Descripción original" wide>
-          {supportCase.originalRequest?.description
-            ? <span className="block max-h-40 overflow-y-auto whitespace-pre-wrap font-normal">{supportCase.originalRequest.description}</span>
-            : <span className="font-normal text-slate-500">{NA}: la solicitud no trae descripción.</span>}
-        </Item>
+      <Box className="space-y-3">
+        <Group title="Identificación" tone="blue" icon={<BadgeOutlinedIcon />}>
+          <Item icon={<TagOutlinedIcon />} label="IDSOLICITUD">{supportCase.identifiers?.requestId ?? NA}</Item>
+          <Item icon={<TagOutlinedIcon />} label="# ORDEN SERVICIO">{supportCase.identifiers?.orderNumber ?? NA}</Item>
+          <Item icon={<LayersOutlinedIcon />} label="APLICACIÓN">{supportCase.application ?? NA}</Item>
+          <Item icon={<DescriptionOutlinedIcon />} label="ASUNTO DEL CASO">{supportCase.subject ?? NA}</Item>
+          <Item icon={<FactCheckOutlinedIcon />} label="ESTADO" hint="ESTADO ORDEN de Base SN1 (Helpeople)">{sn1?.orderStatus ?? NA}</Item>
+          <Item icon={<FactCheckOutlinedIcon />} label="Cumplimiento SLA">{sn1?.slaCompliance ?? NA}</Item>
+        </Group>
+        <Group title="Fechas" tone="green" icon={<CalendarMonthOutlinedIcon />}>
+          <Item tone="green" icon={<CalendarTodayOutlinedIcon />} label="FECHA RECEPCION SN2 (FORMATO DD/MM/YYYY/ :HH:MM)">{supportCase.dates?.receivedByN2At ? formatDateTime(supportCase.dates.receivedByN2At) : NA}</Item>
+          <Item tone="green" icon={<CalendarTodayOutlinedIcon />} label="FECHA INICIO ORS" hint="Inicio en SN1; no es la recepción real de N2">{sn1?.startedAt ? formatDateTime(sn1.startedAt) : NA}</Item>
+          <Item tone="green" icon={<CalendarTodayOutlinedIcon />} label="FECHA CIERRE ORDEN SERVICIO" hint="Cierre en SN1; no es el cierre de N2">{sn1?.closedAt ? formatDateTime(sn1.closedAt) : NA}</Item>
+        </Group>
+        <Box component="section" className="overflow-hidden rounded-xl border border-amber-200 shadow-card">
+          <Typography component="h4" className="m-0 flex items-center gap-2 bg-gradient-to-r from-amber-200 to-amber-100 px-3 py-2 text-[14px] font-bold text-amber-900 [&_svg]:text-[20px]"><DescriptionOutlinedIcon />DESCRIPCION SOLICITUD</Typography>
+          <Box className="bg-amber-50 px-4 py-3 text-sm text-slate-800">
+            {supportCase.originalRequest?.description
+              ? <span className="block max-h-56 overflow-y-auto whitespace-pre-wrap break-words">{supportCase.originalRequest.description}</span>
+              : <span className="text-slate-500">{NA}: la solicitud no trae descripción.</span>}
+          </Box>
+        </Box>
       </Box>
       <Typography className="mt-4 rounded-lg bg-tint px-3 py-2 text-xs text-slate-700" role="note">
         <strong className="font-semibold text-brand-dark">Origen del registro: </strong>

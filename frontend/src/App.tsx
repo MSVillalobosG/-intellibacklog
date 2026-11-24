@@ -11,6 +11,7 @@ import { HomeRedirect, RequireAuth, RequirePermission } from './features/auth/Re
 import DashboardPage from './features/leader/DashboardPage'
 import FullViewPage from './features/leader/FullViewPage'
 import ImportsPage from './features/leader/ImportsPage'
+import Sn1LoadPage from './features/leader/Sn1LoadPage'
 import InconsistenciesPage from './features/leader/InconsistenciesPage'
 import CatalogsPage from './features/admin/CatalogsPage'
 import ParametersPage from './features/admin/ParametersPage'
@@ -40,6 +41,7 @@ function AppRoutes() {
               </Route>
               <Route element={<RequirePermission permissions={['cases.import']} />}>
                 <Route path="imports" element={<ImportsPage />} />
+                <Route path="imports/sn1" element={<Sn1LoadPage />} />
               </Route>
               <Route element={<RequirePermission permissions={['users.manage']} />}>
                 <Route path="admin/users" element={<UsersPage />} />

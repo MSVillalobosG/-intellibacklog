@@ -14,6 +14,8 @@ const p = await b.newPage({ viewport: { width: 1500, height: 1000 } })
 p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errs.push(m.text())); p.on('pageerror', (e) => errs.push(String(e)))
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'content-range', 'content-type': 'application/json' }
 const ok = (name, cond, extra = '') => console.log((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : ' ' + extra))
+const expand = async (name) => { const b = p.getByRole('button', { name, expanded: false }); if (await b.count()) await b.first().click() }
+const settle = async () => { await expand(/Datos de la solicitud/); await expand(/Más datos/) }
 await p.route('http://localhost:54321/**', async (route) => {
   const req = route.request(); const url = new URL(req.url()); const path = url.pathname; const method = req.method()
   if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
@@ -57,8 +59,8 @@ await p.route('http://localhost:54321/**', async (route) => {
 await p.goto(`${MOCK}/`); await p.waitForURL(/login/)
 await p.getByLabel('Correo electrónico').fill('ana@example.test'); await p.getByLabel('Contraseña', { exact: true }).fill('x'); await p.getByRole('button', { name: 'Iniciar sesión' }).click()
 await p.waitForSelector('table')
-await p.goto(`${MOCK}/cases/c1`); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
-ok('muestra plazo vencido (vence 2026-10-01 y hoy es posterior)', await p.getByText('Vencido').first().isVisible())
+await p.goto(`${MOCK}/cases/c1`); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor(); await settle()
+ok('la ficha muestra el Cumplimiento SLA de Helpeople y ya no el plazo por vencimiento', await p.getByLabel('Resumen del caso').getByText('Cumplimiento SLA').isVisible() && (await p.getByText('Vencido', { exact: true }).count()) === 0)
 ok('antes de cualquier cambio la primera respuesta explica cuándo se registra', await p.getByText('Se registra con el primer cambio del analista asignado').isVisible())
 ok('muestra estado de Helpeople de solo lectura', await p.getByText('Abierta').first().isVisible())
 ok('caso llegado por correo: muestra la orden de servicio y que IDSOLICITUD está pendiente de confirmar en Base SN1',
@@ -88,7 +90,19 @@ await cl.getByRole('button', { name: 'Cerrar caso', exact: true }).click(); awai
 const closes = log.filter((l) => l.path === '/rest/v1/case_management' && l.body?.current_management_status === 'Cerrada')
 ok('el cierre envía todos los campos en un solo UPDATE (la base valida)', closes.length === 2 && ['error_type', 'root_cause_id', 'customer_affected', 'caused_outage', 'correction_applied', 'resolved_on_first_delivery'].every((k) => k in closes[1].body) && closes[1].body.root_cause_id === 'rc1', JSON.stringify(closes[1]))
 // guardar la gestión: solo viajan campos cambiados
-await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor(); await settle()
+// Rediseño de la ficha: lo habitual arriba (estado + novedad), el resto plegado en «Más datos».
+ok('la ficha abre con «¿Qué hiciste?» (estado y novedad) y el resto plegado', await p.getByRole('group', { name: 'Estado actual de gestión' }).isVisible() && await p.getByLabel('Novedad', { exact: true }).first().isVisible())
+ok('el resumen del caso muestra el estado de tu gestión, el estado Helpeople y la primera respuesta sin abrir nada', await p.getByLabel('Resumen del caso').getByText('Estado Helpeople:').isVisible() && await p.getByLabel('Resumen del caso').getByText('Estado de tu gestión:').isVisible() && await p.getByLabel('Resumen del caso').getByText('FECHA PRIMERA RESPUESTA SN2').isVisible())
+ok('la ficha ya no muestra etiquetas de origen en cada campo ni la leyenda', await p.getByText('Origen de cada dato').count() === 0 && await p.getByText('Automático', { exact: true }).count() === 0)
+await p.getByRole('button', { name: /Más datos/ }).click()
+ok('«Más datos» se pliega y se abre', await p.getByRole('button', { name: /Más datos/ }).getAttribute('aria-expanded') === 'false')
+await p.getByRole('button', { name: /Más datos/ }).click()
+const antesNota = log.length
+await p.getByLabel('Novedad', { exact: true }).first().fill('Novedad escrita desde la ficha'); await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getByText(/Cambios guardados|No hay cambios/).waitFor()
+const notaForm = log.slice(antesNota).find((l) => l.path.endsWith('/rpc/add_case_note'))
+ok('guardar con una novedad escrita en la ficha la registra con add_case_note (un solo Guardar)', notaForm && notaForm.body.p_case_id === 'c1' && notaForm.body.p_text === 'Novedad escrita desde la ficha', JSON.stringify(notaForm))
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor(); await settle()
 const before = log.length
 await p.getByRole('button', { name: 'Media' }).click(); await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getByText(/Cambios guardados|No hay cambios/).waitFor()
 const saved = log.slice(before).filter((l) => l.path === '/rest/v1/case_management')
@@ -96,26 +110,26 @@ ok('guardar la gestión envía solo la prioridad cambiada', saved.length === 1 &
 // Primera respuesta fijada por la base, ESTADO CASO independiente de SN1 y minutos de indisponibilidad conservados.
 const igual = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort())
 const gestion = (desde) => log.slice(desde).filter((l) => l.path === '/rest/v1/case_management')
-await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor(); await settle()
 ok('la primera respuesta, fijada por la base, se muestra con su fecha (hora de Bogotá)', await p.getByText(/22\/10\/2026 10:00/).first().isVisible())
 let desde = log.length
 await p.getByRole('combobox', { name: 'Estado del caso (ESTADO CASO)' }).click(); await p.getByRole('option', { name: 'Suspendida' }).click()
 await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getByText(/Cambios guardados|No hay cambios/).waitFor()
 ok('editar ESTADO CASO envía solo case_status', gestion(desde).length === 1 && igual(gestion(desde)[0].body, { case_status: 'Suspendida' }), JSON.stringify(log.slice(desde)))
 ok('esa edición no escribe en Base SN1 (helpeople_requests) ni en cases', !log.slice(desde).some((l) => l.path === '/rest/v1/helpeople_requests' || l.path === '/rest/v1/cases'))
-await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor(); await settle()
 ok('ESTADO CASO conserva el valor guardado y el ESTADO original de SN1 sigue aparte y de solo lectura', await p.getByRole('combobox', { name: 'Estado del caso (ESTADO CASO)' }).innerText() === 'Suspendida'
-  && await p.getByText('ESTADO original de Helpeople').first().isVisible())
+  && await p.getByText('ESTADO ORDEN de Base SN1 (Helpeople)').first().isVisible())
 desde = log.length
 await p.getByRole('group', { name: '¿Causó indisponibilidad?' }).getByRole('button', { name: 'Sí' }).click(); await p.getByLabel(/Minutos de indisponibilidad/).fill('45')
 await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getByText(/Cambios guardados|No hay cambios/).waitFor()
 ok('con «Sí» se guardan la respuesta y los minutos', gestion(desde).length === 1 && igual(gestion(desde)[0].body, { caused_outage: true, outage_minutes: 45 }), JSON.stringify(log.slice(desde)))
-await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor(); await settle()
 desde = log.length
 await p.getByRole('group', { name: '¿Causó indisponibilidad?' }).getByRole('button', { name: 'No' }).click()
 await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getByText(/Cambios guardados|No hay cambios/).waitFor()
 ok('al cambiar a «No» solo viaja caused_outage: los minutos ni se envían ni se borran', gestion(desde).length === 1 && igual(gestion(desde)[0].body, { caused_outage: false }), JSON.stringify(log.slice(desde)))
-await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor(); await settle()
 ok('los minutos registrados siguen visibles tras el cambio a «No»', await p.getByLabel(/Minutos de indisponibilidad/).inputValue() === '45')
 // El rechazo simulado del cierre se registra a propósito con console.error (diagnóstico); no cuenta como error inesperado.
 const unexpected = errs.filter((e) => !/No se pudo cerrar el caso/.test(e))
