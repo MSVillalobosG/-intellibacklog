@@ -87,6 +87,7 @@ function mapCase(row: Row, history?: CaseHistoryEvent[], sn1?: Sn1Info): Support
     rootCause: { id: opt(m.root_cause_id), group: opt(m.root_cause_group), description: opt(m.root_cause) },
     origin: { source: ORIGIN_SOURCE[row.origin as string] ?? 'manual', sourceRecordId: row.id, flags: Array.isArray(row.migration_flags) ? row.migration_flags : undefined },
     slaStatus: slaFrom(row.sla_met),
+    emailMsgPath: opt(row.email_msg_path),
     history,
     sn1,
   }

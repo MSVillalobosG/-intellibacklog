@@ -423,3 +423,9 @@ Decisión del líder: ya no se usan tiempos de vencimiento. El dato es la column
 - **Ficha:** se quitan la fecha de vencimiento y el semáforo; se muestra el Cumplimiento SLA.
 - `due_status` y `due_eff` se conservan en la base (no se borra nada) pero la interfaz no los usa.
 - **Pruebas:** `base-sn1-test.mjs` 18, `catalog-seed-test` ajustada, `pnpm test:db` completo, 43 unitarias, e2e bandejas, ficha, líder y exportación.
+
+### Correo original (.msg) en la ficha del caso (24/11/2026) — migración 20261124010000 y función ingest-email sin publicar
+- **Conector:** después de enviar un correo que crea o enlaza un caso, lo guarda como `.msg` (MailItem.SaveAs, Unicode) y lo sube al caso: pide a `ingest-email` un permiso de subida de un solo uso (`msg_upload`), sube el archivo y confirma (`msg_confirm`). También sube el `.msg` de correos ya procesados que aún no lo tengan. Máximo 25 MB; un error se reintenta en el siguiente ciclo.
+- **Servidor:** almacenamiento privado «correos» (`<caso>/<huella>.msg`); leer exige poder ver el caso (RLS de `cases`); nadie sube ni borra desde la plataforma. `cases.email_msg_path` lo escribe solo el servidor tras comprobar que el archivo existe.
+- **Ficha:** botón «Abrir correo original»: enlace temporal de 2 minutos; el navegador descarga el `.msg` y Outlook clásico lo abre con el hilo, imágenes y adjuntos.
+- **Pruebas:** conector 48, e2e `analista-supabase` 25, `pnpm test:db` completo (la parte de almacenamiento no existe en PGlite y se omite allí). **Sin probar** contra Supabase real ni con Outlook.

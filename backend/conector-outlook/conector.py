@@ -23,8 +23,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # funciona igual desde la raíz del repositorio o desde esta carpeta
 
-from vigilancia import cargar_estado, esta_pendiente, guardar_estado, podar, registrar
-from extractores import armar_mensaje, cargar_patrones, enmascarar_digitos, enmascarar_nombre, texto_del_correo, vista_previa
+from vigilancia import cargar_estado, esta_pendiente, guardar_estado, marcar_msg, msg_pendiente, podar, registrar
+from extractores import aviso_de_ticket, armar_mensaje, cargar_patrones, enmascarar_digitos, enmascarar_nombre, texto_del_correo, vista_previa
 
 ZONA = "-05:00"  # hora de Bogotá: Outlook entrega la hora local del equipo
 LOTE = 50
@@ -54,6 +54,39 @@ def enviar(mensajes: list[dict], url: str, token: str, como_excepcion: bool = Fa
                 raise ErrorEnvio(error.code, detalle) from None
             raise SystemExit(f"La plataforma rechazó el envío ({error.code}): {detalle}")
     return resultados
+
+
+def _post(url: str, token: str, cuerpo: dict) -> dict:
+    peticion = urllib.request.Request(url, data=json.dumps(cuerpo).encode("utf8"), method="POST",
+                                      headers={"Content-Type": "application/json", "x-ingest-token": token})
+    try:
+        with urllib.request.urlopen(peticion, timeout=60) as respuesta:
+            return json.loads(respuesta.read())
+    except urllib.error.HTTPError as error:
+        raise ErrorEnvio(error.code, error.read().decode("utf8", "replace")[:200]) from None
+
+
+def subir_correo_original(correo, url: str, token: str) -> str:
+    """Sube el .msg del correo al caso que creó o enlazó: permiso de subida de un solo uso → PUT del archivo → confirmación del servidor.
+    Devuelve «subido», «omitido» u «error». Nunca muestra el contenido del correo ni el token."""
+    from outlook_lector import guardar_msg
+    if not correo.entry_id:
+        return "omitido"
+    permiso = _post(url, token, {"msg_upload": {"message_id": correo.message_id}})
+    if permiso.get("status") != "ok":
+        return "omitido"
+    contenido = guardar_msg(correo.entry_id, correo.store_id)
+    if contenido is None:
+        return "omitido"
+    subida = urllib.request.Request(permiso["signed_url"], data=contenido, method="PUT",
+                                    headers={"Content-Type": "application/vnd.ms-outlook", "x-upsert": "true"})
+    try:
+        with urllib.request.urlopen(subida, timeout=120):
+            pass
+    except urllib.error.HTTPError:
+        return "error"
+    confirmacion = _post(url, token, {"msg_confirm": {"message_id": correo.message_id}})
+    return "subido" if confirmacion.get("status") == "ok" else "error"
 
 
 DEMO_LOCAL = Path(__file__).resolve().parents[2] / "frontend" / ".ingesta-local" / "correos.json"
@@ -189,7 +222,10 @@ def vigilar(args, patrones, url: str, token: str) -> int:
             ahora = time.time()
             origen, lector = leer_carpeta(cuenta=args.cuenta, carpeta=args.carpeta,
                                           desde=datetime.now() - timedelta(days=args.desde_dias), limite=limite)
-            nuevos = [c for c in lector if esta_pendiente(estado, c.message_id, ahora)]
+            lector_lista = list(lector)
+            # Avisos de Helpdesk «El ticket N ha sido asignado» (hilo original): dan el ASUNTO DEL CASO; no crean casos.
+            avisos = {c.message_id: aviso_de_ticket(c.asunto, c.html, c.cuerpo) for c in lector_lista}
+            nuevos = [c for c in lector_lista if not avisos[c.message_id] and esta_pendiente(estado, c.message_id, ahora)]
             if nuevos:
                 mensajes = [armar(c, origen, patrones, args.dueno_fijo) for c in nuevos]
                 print(f"[{_hora()}] {len(mensajes)} correo(s) nuevo(s) en la carpeta; enviando…")
@@ -198,6 +234,26 @@ def vigilar(args, patrones, url: str, token: str) -> int:
                     quien = ("asignado" if r.get("assigned") else f"SIN asignar ({r.get('owner_result') or 'sin dato'})") if r["status"] == "creado" else ""
                     print(f"  solicitud {m['request_id'] or '—'}: {r['status']}{(' · ' + quien) if quien else ''}{(' · ' + r['reason']) if r.get('reason') else ''}")
                 podar(estado, ahora)
+                guardar_estado(ruta, estado)
+            # Asunto del caso desde los avisos de ticket. Se envía después de las asignaciones del mismo ciclo (el caso ya existe);
+            # si el caso aún no existe, se reintenta al minuto. La clave «asunto:» separa este estado del de la asignación.
+            por_enviar = [(c, a) for c in lector_lista if (a := avisos[c.message_id]) and esta_pendiente(estado, "asunto:" + c.message_id, ahora)]
+            if por_enviar:
+                respuesta = _post(url, token, {"subjects": [{"request_id": a[0], "subject": a[1]} for _, a in por_enviar]})
+                for (c, a), r in zip(por_enviar, respuesta.get("results", [])):
+                    registrar(estado, "asunto:" + c.message_id, r.get("status", "rechazado"), ahora)
+                    if r.get("status") == "actualizado":
+                        print(f"[{_hora()}]   solicitud {a[0]}: asunto del caso actualizado desde el hilo de Helpdesk")
+                guardar_estado(ruta, estado)
+            # Correo original (.msg): se sube para los correos que ya crearon o enlazaron un caso (también los de ciclos anteriores).
+            por_id = {c.message_id: c for c in lector_lista}
+            pendientes_msg = [c for mid, c in por_id.items() if msg_pendiente(estado, mid)]
+            for c in pendientes_msg:
+                resultado = subir_correo_original(c, url, token)
+                marcar_msg(estado, c.message_id, resultado)
+                if resultado == "subido":
+                    print(f"[{_hora()}]   correo original (.msg) guardado en el caso")
+            if pendientes_msg:
                 guardar_estado(ruta, estado)
             ultimo_error = None
         except ErrorEnvio as error:

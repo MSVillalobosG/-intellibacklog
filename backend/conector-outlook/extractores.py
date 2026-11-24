@@ -65,6 +65,33 @@ def quitar_reenvio(texto: str) -> str:
     return SEPARADOR.sub("", original).strip()
 
 
+AVISO_TICKET = re.compile(r"(?i)\bel\s+ticket\s*(?:No\.?\s*)?(\d{5,})\s+ha\s+sido\s+asignado")
+LINEA_ASUNTO = re.compile(r"(?im)^[ \t]*(?:Asunto|Subject)[ \t]*:[ \t]*([^\n]*)$")
+ASUNTO_MAX = 300
+
+
+def aviso_de_ticket(asunto: str, html: str | None, cuerpo: str | None) -> tuple[str, str] | None:
+    """Correo de Helpdesk «El ticket N ha sido asignado a …» (responde al hilo original de la solicitud). Devuelve (N, asunto del hilo)
+    o None si el correo no es ese aviso. El asunto es el del mensaje de Helpdesk tal como lo recibió el analista: si llegó reenviado,
+    el «Asunto:» del encabezado más cercano antes del aviso (el reenvío agrega «RV:» y no forma parte del asunto del caso); si no, el
+    asunto del correo. Un correo de «Asignación de Servicio No.» nunca es un aviso de ticket."""
+    if re.search(r"(?i)Asignaci[oó]n de Servicio\s*No", asunto or ""):
+        return None
+    texto = html_a_texto(html) if html and html.strip() else (cuerpo or "").replace("\r", "")
+    aviso = AVISO_TICKET.search(texto)
+    if not aviso:
+        return None
+    previos = [e for e in ENCABEZADO_REENVIO.finditer(texto) if e.end() <= aviso.start()]
+    asunto_hilo = None
+    if previos:
+        linea = LINEA_ASUNTO.search(previos[-1].group(0))
+        asunto_hilo = linea.group(1).strip() if linea else None
+    asunto_hilo = re.sub(r"\s+", " ", asunto_hilo or asunto or "").strip()
+    if not asunto_hilo:
+        return None
+    return aviso.group(1), asunto_hilo[:ASUNTO_MAX]
+
+
 def _limpiar(valor: str, conservar_saltos: bool = False) -> str:
     texto = valor.replace("\xa0", " ").replace("\r", "")
     if conservar_saltos:

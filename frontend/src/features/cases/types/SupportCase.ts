@@ -186,6 +186,8 @@ export type SupportCase = {
   dueStatus?: 'vencido' | 'hoy' | 'dos_dias' | 'al_dia' | 'sin_fecha'
   /** Cumplimiento SLA de Helpeople (Base SN1, columna «Cumplimiento SLA»). Reemplaza al plazo por vencimiento. */
   slaStatus?: SlaStatus
+  /** Ruta del correo original (.msg) en el almacenamiento privado «correos»; lo sube el conector de Outlook. */
+  emailMsgPath?: string
   /** Normalized list status retained for compatibility with the current UI. */
   status: CaseStatus
   /** Optional source email data; these fields may be absent from an assignment. */

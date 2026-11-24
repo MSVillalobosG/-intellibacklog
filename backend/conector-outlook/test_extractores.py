@@ -348,3 +348,42 @@ class PruebasCorreoReenviado(unittest.TestCase):
         m = correo("Estimado(a), Johann Fernando Pitto Giraldo")
         self.assertEqual(m["owner_name"], "Johann Fernando Pitto Giraldo")
         self.assertEqual(m["phone"], "1111 - EXT 1111")
+
+
+AVISO_REENVIADO = (
+    "\n________________________________\n"
+    "De: Helpdesk Colombia <helpdeskcolombia@credicorpcapital.com>\n"
+    "Enviados: martes, 24 de noviembre de 2026 14:26:03 (UTC-05:00) Bogota, Lima, Quito, Rio Branco\n"
+    "Para: Andersson Fabian Zapata Martinez <azapata@example.com>; Johnsson Sierra Martinez - GFT Technologies <jsierram@example.com>\n"
+    "Cc: Lilian Andrea Guerrero Barajas <lguerrero@example.com>\n"
+    "Asunto: RE: Actualización beneficiarios Preliquidación utilidades 370531 - FAP ROCK PROJECTS\n\n\n"
+    "Buen día,\nEstimado usuario\nEl ticket  526617   ha sido asignado a @Johnsson Sierra Martinez - GFT Technologies\n"
+    "**Tu solicitud será respondida lo antes posible. **\n\n"
+    "________________________________________\n"
+    "De: Andersson Fabian Zapata Martinez <azapata@example.com>\nEnviado: martes, 24 de noviembre de 2026 11:02\n"
+    "Para: Help Desk TI Colombia <helpdeskti@example.com>\nAsunto: Actualización beneficiarios Preliquidación utilidades 370531 - FAP ROCK PROJECTS\n\n"
+    "Buen día, mensaje original del usuario.\n"
+)
+
+
+class PruebasAvisoDeTicket(unittest.TestCase):
+    def test_el_asunto_del_caso_es_el_del_hilo_de_helpdesk(self):
+        from extractores import aviso_de_ticket
+        self.assertEqual(aviso_de_ticket("RV: Actualización beneficiarios Preliquidación utilidades 370531 - FAP ROCK PROJECTS", None, AVISO_REENVIADO),
+                         ("526617", "RE: Actualización beneficiarios Preliquidación utilidades 370531 - FAP ROCK PROJECTS"))
+
+    def test_aviso_directo_sin_reenvio_usa_el_asunto_del_correo(self):
+        from extractores import aviso_de_ticket
+        self.assertEqual(aviso_de_ticket("RE: Falla SIF **URGENTE**", None, "Buen día,\nEl ticket 526600 ha sido asignado a @Ana"),
+                         ("526600", "RE: Falla SIF **URGENTE**"))
+
+    def test_aviso_en_html(self):
+        from extractores import aviso_de_ticket
+        html = ("<div><b>De:</b> Helpdesk<br><b>Enviados:</b> martes<br><b>Para:</b> Ana<br><b>Asunto:</b> RE: Error WhatsApp Business</div>"
+                "<p>Buen día,</p><p>El ticket&nbsp; 526700 &nbsp;ha sido asignado a @Ana</p>")
+        self.assertEqual(aviso_de_ticket("RV: Error WhatsApp Business", html, ""), ("526700", "RE: Error WhatsApp Business"))
+
+    def test_la_asignacion_y_los_correos_sin_aviso_no_son_avisos(self):
+        from extractores import aviso_de_ticket
+        self.assertIsNone(aviso_de_ticket("RV: Asignación de Servicio No. 526617", None, REENVIO_PLANO))
+        self.assertIsNone(aviso_de_ticket("RE: otra cosa", None, "Buen día, gracias por la información."))

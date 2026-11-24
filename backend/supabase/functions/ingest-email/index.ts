@@ -35,6 +35,69 @@ function metadata(value: unknown): Record<string, unknown> {
   return out
 }
 
+const MSG_BUCKET = 'correos'
+
+/** Huella del id del mensaje: nombre de archivo estable que no expone el id original. */
+async function huella(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 40)
+}
+
+/**
+ * Correo original (.msg) de un caso, en dos pasos y siempre ligado a un correo YA procesado:
+ *  - msg_upload { message_id }: busca el caso que creó (o que ya existía para) ese correo y devuelve un permiso de subida de un solo uso
+ *    para «<caso>/<huella>.msg» en el almacenamiento privado. El conector sube el archivo con ese permiso.
+ *  - msg_confirm { message_id }: comprueba que el archivo existe y recién entonces lo enlaza al caso (cases.email_msg_path).
+ */
+async function correoOriginal(body: { msg_upload?: unknown; msg_confirm?: unknown }): Promise<Response> {
+  const pedido = (body.msg_upload ?? body.msg_confirm) as Record<string, unknown>
+  const messageId = text(pedido?.message_id, 300)
+  if (!messageId) return json({ error: 'Falta message_id.' }, 400)
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
+  const { data: correo, error } = await admin.from('processed_emails').select('case_id').eq('message_id', messageId).not('case_id', 'is', null)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle()
+  if (error) return json({ error: 'No se pudo consultar el correo procesado.' }, 500)
+  if (!correo?.case_id) return json({ status: 'sin_caso', reason: 'Ese correo no creó ni enlazó un caso.' })
+  const carpeta = String(correo.case_id)
+  const archivo = `${await huella(messageId)}.msg`
+  const ruta = `${carpeta}/${archivo}`
+  const storage = admin.storage.from(MSG_BUCKET)
+  if (body.msg_upload) {
+    const { data, error: errorSubida } = await storage.createSignedUploadUrl(ruta, { upsert: true })
+    if (errorSubida || !data) return json({ error: 'No se pudo preparar la subida del correo.' }, 500)
+    return json({ status: 'ok', path: ruta, signed_url: data.signedUrl })
+  }
+  const { data: lista, error: errorLista } = await storage.list(carpeta, { search: archivo })
+  if (errorLista) return json({ error: 'No se pudo comprobar el archivo subido.' }, 500)
+  if (!(lista ?? []).some((o) => o.name === archivo)) return json({ status: 'no_subido', reason: 'El archivo aún no está en el almacenamiento.' })
+  const { error: errorCaso } = await admin.from('cases').update({ email_msg_path: ruta }).eq('id', correo.case_id)
+  if (errorCaso) return json({ error: 'No se pudo enlazar el correo al caso.' }, 500)
+  return json({ status: 'ok', path: ruta })
+}
+
+/**
+ * ASUNTO DEL CASO desde el aviso de Helpdesk «El ticket N ha sido asignado a …»: es el asunto del hilo original de la solicitud.
+ * subjects: [{ request_id, subject }]. Solo cambia casos existentes y no anulados; si el caso aún no existe responde «sin_caso» y el
+ * conector lo reintenta. El cambio queda en el historial del caso como hecho por el sistema.
+ */
+async function asuntosDelCaso(raw: unknown): Promise<Response> {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_MESSAGES) return json({ error: `Envía entre 1 y ${MAX_MESSAGES} asuntos.` }, 400)
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
+  const results = []
+  for (const item of raw as Record<string, unknown>[]) {
+    const requestId = text(item?.request_id, 80)
+    const subject = text(item?.subject, 300)
+    if (!requestId || !subject) { results.push({ request_id: requestId, status: 'rechazado', reason: 'Falta el número o el asunto.' }); continue }
+    const { data: caso, error } = await admin.from('cases').select('id, subject').eq('request_id', requestId).is('voided_at', null).maybeSingle()
+    if (error) { results.push({ request_id: requestId, status: 'rechazado', reason: 'No se pudo consultar el caso.' }); continue }
+    if (!caso) { results.push({ request_id: requestId, status: 'sin_caso' }); continue }
+    if (caso.subject === subject) { results.push({ request_id: requestId, status: 'sin_cambio' }); continue }
+    const { error: errorCambio } = await admin.from('cases').update({ subject }).eq('id', caso.id)
+    results.push(errorCambio ? { request_id: requestId, status: 'rechazado', reason: 'No se pudo actualizar el asunto.' } : { request_id: requestId, status: 'actualizado' })
+  }
+  return json({ results })
+}
+
 // Comparación en tiempo constante para no filtrar el token por diferencias de tiempo.
 function sameToken(a: string, b: string): boolean {
   if (a.length !== b.length) return false
@@ -50,8 +113,10 @@ Deno.serve(async (req) => {
   if (expected.length < 24) return json({ error: 'El servidor no tiene configurado INGEST_TOKEN (mínimo 24 caracteres).' }, 500)
   if (!sameToken(given, expected)) return json({ error: 'Token no válido.' }, 401)
 
-  let body: { messages?: unknown }
+  let body: { messages?: unknown; msg_upload?: unknown; msg_confirm?: unknown; subjects?: unknown }
   try { body = await req.json() } catch { return json({ error: 'El cuerpo debe ser JSON.' }, 400) }
+  if (body.msg_upload || body.msg_confirm) return correoOriginal(body)
+  if (body.subjects) return asuntosDelCaso(body.subjects)
   if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > MAX_MESSAGES) {
     return json({ error: `Envía entre 1 y ${MAX_MESSAGES} mensajes en "messages".` }, 400)
   }

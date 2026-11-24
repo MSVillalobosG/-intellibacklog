@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 # Cuánto esperar antes de volver a enviar un mensaje que la plataforma no creó. «creado» y «duplicado» no se reenvían nunca.
-REINTENTO_SEGUNDOS = {"revision": 30 * 60, "rechazado": 6 * 3600}
+REINTENTO_SEGUNDOS = {"revision": 30 * 60, "rechazado": 6 * 3600, "sin_caso": 60}
 CONSERVAR_SEGUNDOS = 60 * 24 * 3600
 
 
@@ -45,3 +45,15 @@ def registrar(estado: dict[str, dict], message_id: str, status: str, ahora: floa
 def podar(estado: dict[str, dict], ahora: float) -> None:
     for clave in [k for k, v in estado.items() if ahora - v["ts"] > CONSERVAR_SEGUNDOS]:
         del estado[clave]
+
+
+def msg_pendiente(estado: dict[str, dict], message_id: str) -> bool:
+    """¿Falta subir el correo original (.msg) de un mensaje que ya creó o enlazó un caso? Se intenta en cada ciclo hasta lograrlo."""
+    previo = estado.get(message_id)
+    return previo is not None and previo["status"] in ("creado", "duplicado") and previo.get("msg") not in ("subido", "omitido")
+
+
+def marcar_msg(estado: dict[str, dict], message_id: str, resultado: str) -> None:
+    """resultado: «subido», «omitido» (sin caso, correo no encontrado o más de 25 MB) o «error» (se reintenta)."""
+    if message_id in estado:
+        estado[message_id]["msg"] = resultado

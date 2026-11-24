@@ -52,3 +52,36 @@ class PruebasVigilancia(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PruebasCorreoOriginal(unittest.TestCase):
+    def test_solo_se_sube_el_msg_de_correos_que_crearon_o_enlazaron_un_caso(self):
+        from vigilancia import marcar_msg, msg_pendiente
+        estado: dict = {}
+        registrar(estado, "<a>", "creado", 1000.0)
+        registrar(estado, "<b>", "duplicado", 1000.0)
+        registrar(estado, "<c>", "rechazado", 1000.0)
+        registrar(estado, "<d>", "revision", 1000.0)
+        self.assertEqual([m for m in ("<a>", "<b>", "<c>", "<d>", "<x>") if msg_pendiente(estado, m)], ["<a>", "<b>"])
+
+    def test_un_error_se_reintenta_y_lo_subido_u_omitido_no(self):
+        from vigilancia import marcar_msg, msg_pendiente
+        estado: dict = {}
+        registrar(estado, "<a>", "creado", 1000.0)
+        marcar_msg(estado, "<a>", "error")
+        self.assertTrue(msg_pendiente(estado, "<a>"))
+        marcar_msg(estado, "<a>", "subido")
+        self.assertFalse(msg_pendiente(estado, "<a>"))
+        registrar(estado, "<b>", "creado", 1000.0)
+        marcar_msg(estado, "<b>", "omitido")
+        self.assertFalse(msg_pendiente(estado, "<b>"))
+
+    def test_la_marca_del_msg_sobrevive_a_guardar_y_cargar_el_estado(self):
+        from vigilancia import marcar_msg, msg_pendiente
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = Path(carpeta) / "estado.json"
+            estado: dict = {}
+            registrar(estado, "<a>", "creado", 1000.0)
+            marcar_msg(estado, "<a>", "subido")
+            guardar_estado(ruta, estado)
+            self.assertFalse(msg_pendiente(cargar_estado(ruta), "<a>"))

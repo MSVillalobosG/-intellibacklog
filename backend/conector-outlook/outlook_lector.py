@@ -231,6 +231,38 @@ def abrir_carpeta(*, cuenta: str, carpeta: str):
     return origen, Origen(nombre, posicion, ruta, int(total))
 
 
+OL_MSG_UNICODE = 9          # formato .msg con texto Unicode (acentos, emojis) para MailItem.SaveAs
+MSG_MAX_BYTES = 25 * 1024 * 1024
+
+
+def guardar_msg(entry_id: str, store_id: str | None) -> bytes | None:
+    """Bytes del correo como archivo .msg (con el hilo, las imágenes y los adjuntos, tal como está en Outlook). Usa un archivo temporal
+    que se borra al terminar. None si el correo ya no está o pesa más de 25 MB (no se sube). No modifica el correo."""
+    import os
+    import tempfile
+    if win32com is None:
+        raise RuntimeError("pywin32 no está disponible.")
+    namespace = reintentar(lambda: _outlook().GetNamespace("MAPI"))
+    try:
+        correo = namespace.GetItemFromID(entry_id, store_id) if store_id else namespace.GetItemFromID(entry_id)
+    except Exception:  # noqa: BLE001 — el correo se movió o se borró
+        return None
+    descriptor, ruta = tempfile.mkstemp(suffix=".msg", prefix="intellibacklog-")
+    os.close(descriptor)
+    try:
+        os.remove(ruta)              # SaveAs no sobrescribe un archivo existente en algunas versiones de Outlook
+        correo.SaveAs(ruta, OL_MSG_UNICODE)
+        if os.path.getsize(ruta) > MSG_MAX_BYTES:
+            return None
+        with open(ruta, "rb") as archivo:
+            return archivo.read()
+    finally:
+        try:
+            os.remove(ruta)
+        except OSError:
+            pass
+
+
 def leer_carpeta(*, cuenta: str, carpeta: str, desde: datetime | None = None, limite: int | None = 1) -> tuple[Origen, Iterable[CorreoLeido]]:
     """Origen y los mensajes de la carpeta, del más reciente al más antiguo, hasta `limite` (por defecto 1: nunca toda la carpeta sin
     pedirlo) y sin pasar de `desde`."""

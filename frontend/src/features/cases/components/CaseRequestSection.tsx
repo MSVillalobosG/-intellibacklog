@@ -8,16 +8,9 @@ import TagOutlinedIcon from '@mui/icons-material/TagOutlined'
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined'
 import { formatDateTime } from '../data/caseDisplay'
-import type { CaseOrigin, SupportCase } from '../types/SupportCase'
+import type { SupportCase } from '../types/SupportCase'
 import CollapsibleSection from './CollapsibleSection'
 
-/** Where the record came from. The repository only distinguishes these origins; nothing here pretends a sync happened. */
-const ORIGIN_TEXT: Record<CaseOrigin['source'], string> = {
-  outlook: 'Capturado del buzón de Outlook por el conector.',
-  excel: 'Importado desde el reporte de Helpeople o migrado del histórico (Excel).',
-  manual: 'Registrado manualmente.',
-  demo: 'Dato de demostración: no proviene de Outlook ni de Helpeople.',
-}
 
 type Tone = 'blue' | 'purple' | 'green'
 const TONES: Record<Tone, { tile: string; head: string; body: string; title: string }> = {
@@ -60,7 +53,6 @@ function Group({ title, icon, tone, children }: { title: string; icon: React.Rea
  */
 // `closed` se conserva en la firma (lo pasa la ficha) aunque ya no se calcula ningún vencimiento aquí.
 function CaseRequestSection({ supportCase }: { supportCase: SupportCase; closed?: boolean }) {
-  const origin = supportCase.origin?.source
   const sn1 = supportCase.sn1
   const NA = 'No disponible'
   const flags = supportCase.origin?.flags ?? []
@@ -93,17 +85,6 @@ function CaseRequestSection({ supportCase }: { supportCase: SupportCase; closed?
           </Box>
         </Box>
       </Box>
-      <Typography className="mt-4 rounded-lg bg-tint px-3 py-2 text-xs text-slate-700" role="note">
-        <strong className="font-semibold text-brand-dark">Origen del registro: </strong>
-        {origin ? ORIGIN_TEXT[origin] : 'Origen no registrado.'}
-        {origin === 'outlook' && supportCase.originalRequest?.emailSubject ? ` Asunto del correo: «${supportCase.originalRequest.emailSubject}».` : ''}
-        {origin === 'outlook' && supportCase.dates?.receivedByN2At ? ` Recibido: ${formatDateTime(supportCase.dates.receivedByN2At)}.` : ''}
-      </Typography>
-      {flags.includes('pendiente_validacion_sn1') && (
-        <Alert severity="info" className="mt-2" role="note">
-          IDSOLICITUD pendiente de confirmar en Base SN1: el reporte de Helpeople aún no trae esta solicitud. La aplicación y el vencimiento se completarán cuando llegue; no se suponen.
-        </Alert>
-      )}
       {flags.includes('analista_sin_identificar') && (
         <Alert severity="warning" className="mt-2" role="note">
           El nombre del analista del correo no coincidió con un único analista registrado, así que el caso quedó sin responsable. El líder puede asignarlo desde la vista completa.

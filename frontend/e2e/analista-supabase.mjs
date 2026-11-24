@@ -30,8 +30,10 @@ await p.route('http://localhost:54321/**', async (route) => {
   if (path === '/rest/v1/user_roles') return json([{ roles: { code: 'ANALYST_N2', role_permissions: ['cases.read.own', 'cases.manage.own', 'audit.read.own'].map((permission) => ({ permission })) } }])
   if (path === '/rest/v1/case_list') return method === 'HEAD' ? route.fulfill({ status: 200, headers: { ...cors, 'content-range': '*/1' } }) : json([{ id: 'c1', request_id: 'REQ-100', subject: 'Caso de prueba', application: 'APP ALFA', status: 'En gestión', owner_id: UID, owner_name: 'Ana Analista', priority: 'Alta', management_status: 'Diagnostico SN2', helpeople_status: 'Abierta', due_eff: '2026-10-01T10:00:00+00:00', due_status: 'vencido' }], { 'content-range': '0-0/1' })
   if (path === '/rest/v1/applications') return json([{ name: 'APP ALFA' }])
+  if (path.startsWith('/storage/v1/object/sign/correos/') && method === 'POST') { log.push({ path, body }); return json({ signedURL: '/object/sign/correos/c1/abc123.msg?token=t' }) }
+  if (path.startsWith('/storage/v1/object/sign/')) return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/vnd.ms-outlook', 'content-disposition': 'attachment; filename="correo.msg"' }, body: 'msg' })
   if (path === '/rest/v1/cases' && method === 'GET') {
-    const row = { id: 'c1', request_id: 'REQ-100', provider_service_number: null, subject: 'Caso de prueba', application: 'APP ALFA', application_id: 'app1', status: 'En gestión', affected_user: 'Usuario X', owner_id: UID, owner: { full_name: 'Ana Analista' }, order_number: '514911', migration_flags: ['pendiente_validacion_sn1'], origin: 'correo', due_at: '2026-10-01T10:00:00+00:00', related_request_ids: [],
+    const row = { id: 'c1', request_id: 'REQ-100', provider_service_number: null, subject: 'Caso de prueba', application: 'APP ALFA', application_id: 'app1', status: 'En gestión', affected_user: 'Usuario X', owner_id: UID, owner: { full_name: 'Ana Analista' }, order_number: '514911', email_msg_path: 'c1/abc123.msg', migration_flags: ['pendiente_validacion_sn1'], origin: 'correo', due_at: '2026-10-01T10:00:00+00:00', related_request_ids: [],
       case_management: { priority: 'Alta', current_management_status: 'Diagnostico SN2', case_status: 'Abierta', last_managed_at: '2026-10-22T09:15:00+00:00', escalated_to_n3: false, first_response_by_n2_at: null, ...st } }
     return json(single ? row : [row])
   }
@@ -63,8 +65,8 @@ await p.goto(`${MOCK}/cases/c1`); await p.getByRole('toolbar', { name: 'Acciones
 ok('la ficha muestra el Cumplimiento SLA de Helpeople y ya no el plazo por vencimiento', await p.getByLabel('Resumen del caso').getByText('Cumplimiento SLA').isVisible() && (await p.getByText('Vencido', { exact: true }).count()) === 0)
 ok('antes de cualquier cambio la primera respuesta explica cuándo se registra', await p.getByText('Se registra con el primer cambio del analista asignado').isVisible())
 ok('muestra estado de Helpeople de solo lectura', await p.getByText('Abierta').first().isVisible())
-ok('caso llegado por correo: muestra la orden de servicio y que IDSOLICITUD está pendiente de confirmar en Base SN1',
-  await p.getByText('514911').first().isVisible() && await p.getByText(/IDSOLICITUD pendiente de confirmar en Base SN1/).isVisible() && await p.getByText(/Capturado del buzón de Outlook/).isVisible())
+ok('caso llegado por correo: muestra la orden de servicio, sin los avisos de origen ni de «pendiente de confirmar en Base SN1»',
+  await p.getByText('514911').first().isVisible() && (await p.getByText(/IDSOLICITUD pendiente de confirmar en Base SN1/).count()) === 0 && (await p.getByText(/Origen del registro/).count()) === 0)
 // novedad -> rpc
 await p.getByRole('button', { name: 'Agregar novedad' }).click(); await p.getByRole('dialog').getByLabel('Novedad').fill('Probando la novedad'); await p.getByRole('dialog').getByRole('button', { name: 'Guardar novedad' }).click()
 await p.getByText('Novedad registrada en el historial.').waitFor()
@@ -131,6 +133,12 @@ await p.getByRole('button', { name: 'Guardar gestión' }).click(); await p.getBy
 ok('al cambiar a «No» solo viaja caused_outage: los minutos ni se envían ni se borran', gestion(desde).length === 1 && igual(gestion(desde)[0].body, { caused_outage: false }), JSON.stringify(log.slice(desde)))
 await p.reload(); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor(); await settle()
 ok('los minutos registrados siguen visibles tras el cambio a «No»', await p.getByLabel(/Minutos de indisponibilidad/).inputValue() === '45')
+// Correo original (.msg): botón en la ficha → enlace temporal del almacenamiento privado → descarga que abre Outlook.
+ok('la ficha ofrece «Abrir correo original» cuando el caso tiene su .msg', await p.getByRole('button', { name: 'Abrir correo original' }).isVisible())
+const descarga = p.waitForEvent('download', { timeout: 15000 }).catch(() => null)
+await p.getByRole('button', { name: 'Abrir correo original' }).click()
+const bajada = await descarga
+ok('al pulsarlo pide un enlace temporal del archivo de ese caso y lo descarga', log.some((l) => l.path === '/storage/v1/object/sign/correos/c1/abc123.msg' && l.body?.expiresIn === 120) && Boolean(bajada), JSON.stringify(log.filter((l) => l.path.startsWith('/storage')).slice(0, 2)))
 // El rechazo simulado del cierre se registra a propósito con console.error (diagnóstico); no cuenta como error inesperado.
 const unexpected = errs.filter((e) => !/No se pudo cerrar el caso/.test(e))
 ok('sin errores de consola inesperados', unexpected.length === 0, JSON.stringify(unexpected.slice(0, 3)))

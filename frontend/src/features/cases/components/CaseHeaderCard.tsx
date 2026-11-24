@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import AccessTimeIcon from '@mui/icons-material/AccessTime'
 import BoltOutlinedIcon from '@mui/icons-material/BoltOutlined'
 import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined'
@@ -6,7 +6,9 @@ import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined'
 import LayersOutlinedIcon from '@mui/icons-material/LayersOutlined'
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlined'
 import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined'
-import { Box, Typography } from '@mui/material'
+import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material'
+import MailOutlineIcon from '@mui/icons-material/MailOutlined'
+import { openCaseEmail } from '../data/caseEmail'
 import { formatDateTime, minutesLabel } from '../data/caseDisplay'
 import type { SupportCase } from '../types/SupportCase'
 import { SlaBadge, StatusBadge } from './CaseBadges'
@@ -32,6 +34,13 @@ function StateLine({ label, children }: { label: string; children: ReactNode }) 
  * already recorded by itself. The rest of the request data is one click away in «Datos de la solicitud».
  */
 function CaseHeaderCard({ supportCase, closed }: { supportCase: SupportCase; closed: boolean }) {
+  const [abriendo, setAbriendo] = useState(false)
+  const [errorCorreo, setErrorCorreo] = useState<string | null>(null)
+  async function abrirCorreo() {
+    if (!supportCase.emailMsgPath) return
+    setAbriendo(true); setErrorCorreo(null)
+    try { await openCaseEmail(supportCase.emailMsgPath, supportCase.identifiers?.requestId) } catch (e) { setErrorCorreo(e instanceof Error ? e.message : 'No se pudo abrir el correo.') } finally { setAbriendo(false) }
+  }
   const dates = supportCase.dates
   return (
     <Box className="overflow-hidden rounded-2xl border border-line bg-white shadow-card" aria-label="Resumen del caso">
@@ -45,6 +54,12 @@ function CaseHeaderCard({ supportCase, closed }: { supportCase: SupportCase; clo
           <Typography className="text-[12px] font-semibold text-brand">ASUNTO DEL CASO</Typography>
           <Typography className="line-clamp-2 break-words text-[16px] font-semibold leading-snug text-brand-dark">{supportCase.subject ?? 'Sin asunto'}</Typography>
         </Box>
+        {supportCase.emailMsgPath && (
+          <Button variant="contained" onClick={abrirCorreo} disabled={abriendo} startIcon={abriendo ? <CircularProgress size={16} color="inherit" /> : <MailOutlineIcon />}
+            sx={{ borderRadius: '12px', fontWeight: 700, px: 2.5, height: 44, boxShadow: '0 4px 12px rgba(37,99,235,0.3)' }}>
+            Abrir correo original
+          </Button>
+        )}
         {(
           <Box className="flex items-center gap-3 rounded-2xl bg-white/70 px-4 py-2">
             <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-tint to-[#dbe7ff] text-brand [&_svg]:text-[28px]" aria-hidden><LayersOutlinedIcon /></span>
@@ -56,6 +71,7 @@ function CaseHeaderCard({ supportCase, closed }: { supportCase: SupportCase; clo
         )}
       </Box>
 
+      {errorCorreo && <Alert severity="error" className="mx-5 mt-3" onClose={() => setErrorCorreo(null)}>{errorCorreo}</Alert>}
       <Box component="dl" className="m-0 grid grid-cols-1 gap-x-5 gap-y-4 px-5 py-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         <Fact icon={<PersonOutlineIcon />} label="DUEÑO DEL CASO">{supportCase.operations?.owner ?? 'Sin asignar'}</Fact>
         <Fact tone="bg-violet-50 text-violet-600" icon={<PersonOutlineIcon />} label="NOMBRE USUARIO">{supportCase.originalRequest?.affectedUser ?? 'No disponible'}</Fact>
