@@ -7,6 +7,7 @@ import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined'
 import ReplayIcon from '@mui/icons-material/Replay'
+import DoNotDisturbOnOutlinedIcon from '@mui/icons-material/DoNotDisturbOnOutlined'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import {
   Alert, Autocomplete, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem,
@@ -17,7 +18,7 @@ import { closureRequirements, type ClosureDraft } from '../data/caseRules'
 import type { SupportCase } from '../types/SupportCase'
 
 const NOTE_MAX = 1000
-type ActionKey = 'note' | 'provider_escalation' | 'provider_response' | 'n3' | 'close' | 'reopen' | 'void'
+type ActionKey = 'note' | 'provider_escalation' | 'provider_response' | 'n3' | 'close' | 'reopen' | 'void' | 'reject'
 type Tri = 'yes' | 'no' | ''
 const toBool = (value: Tri) => (value === '' ? undefined : value === 'yes')
 const toTri = (value?: boolean): Tri => (value === undefined ? '' : value ? 'yes' : 'no')
@@ -30,12 +31,14 @@ type CaseActionsBarProps = {
   /** Leaders only (permissions cases.reopen / cases.void); both ask for a reason. */
   canReopen?: boolean
   canVoid?: boolean
+  /** Analista dueño de un caso abierto: puede rechazarlo si no es suyo. */
+  canReject?: boolean
   /** Runs the action; rejects with a message that is safe to show. */
   onAction: (action: CaseAction) => Promise<void>
   loadRootCauses: () => Promise<RootCauseOption[]>
 }
 
-function CaseActionsBar({ supportCase, catalogs, canEdit, canReopen = false, canVoid = false, onAction, loadRootCauses }: CaseActionsBarProps) {
+function CaseActionsBar({ supportCase, catalogs, canEdit, canReopen = false, canVoid = false, canReject = false, onAction, loadRootCauses }: CaseActionsBarProps) {
   const [active, setActive] = useState<ActionKey | null>(null)
   const status = supportCase.operations?.currentManagementStatus ?? ''
   const voided = supportCase.status === 'Anulado'
@@ -52,6 +55,7 @@ function CaseActionsBar({ supportCase, catalogs, canEdit, canReopen = false, can
     { key: 'n3', label: 'Escalar a N3', icon: <TrendingUpIcon />, disabledReason: closed ? 'El caso está cerrado.' : n3Done ? 'Ya fue escalado a N3.' : undefined },
     { key: 'close', label: 'Cerrar caso', icon: <FlagOutlinedIcon />, disabledReason: closed ? 'El caso ya está cerrado.' : undefined },
     ...(canReopen ? [{ key: 'reopen' as const, label: 'Reabrir caso', icon: <ReplayIcon />, disabledReason: voided ? 'El caso está anulado.' : !closed ? 'Solo se reabren casos cerrados.' : undefined }] : []),
+    ...(canReject ? [{ key: 'reject' as const, label: 'Rechazar caso', icon: <DoNotDisturbOnOutlinedIcon />, disabledReason: closed ? 'El caso ya no está abierto.' : undefined }] : []),
     ...(canVoid ? [{ key: 'void' as const, label: 'Anular caso', icon: <BlockOutlinedIcon />, disabledReason: voided ? 'El caso ya está anulado.' : undefined }] : []),
   ]
 
@@ -89,6 +93,8 @@ function CaseActionsBar({ supportCase, catalogs, canEdit, canReopen = false, can
       />
       <ReasonDialog key={`reopen-${historyKey}`} open={active === 'reopen'} onClose={() => setActive(null)} title="Reabrir caso" confirmLabel="Reabrir caso"
         text="El caso vuelve a «Diagnostico SN2». El cierre anterior queda guardado en el historial junto con el motivo." make={(reason) => ({ type: 'reopen', reason })} onAction={onAction} />
+      <ReasonDialog key={`reject-${historyKey}`} open={active === 'reject'} onClose={() => setActive(null)} title="Rechazar caso" confirmLabel="Rechazar caso"
+        text="Úsalo cuando el caso no es tuyo. Sale de tus bandejas y de todos los indicadores, exportaciones e información del equipo; solo tú lo verás en «Casos rechazados», desde donde puedes restaurarlo." make={(reason) => ({ type: 'reject', reason })} onAction={onAction} />
       <ReasonDialog key={`void-${historyKey}`} open={active === 'void'} onClose={() => setActive(null)} title="Anular caso" confirmLabel="Anular caso"
         text="Un caso anulado no se puede editar ni vuelve a las bandejas. El motivo queda en el historial." make={(reason) => ({ type: 'void', reason })} onAction={onAction} />
       <CloseDialog key={`close-${historyKey}`} open={active === 'close'} onClose={() => setActive(null)} onAction={onAction} supportCase={supportCase} catalogs={catalogs} loadRootCauses={loadRootCauses} />
@@ -288,9 +294,9 @@ function CloseDialog({ open, onClose, onAction, supportCase, catalogs, loadRootC
       )}
       {ask('rootCauseId') && (
         <Autocomplete
-          options={options} value={rootCause} onChange={(_, option) => setRootCause(option)} groupBy={(option) => option.group}
+          options={options} value={rootCause} onChange={(_, option) => setRootCause(option)} groupBy={(option) => option.application ?? option.group}
           getOptionLabel={(option) => `${option.code} · ${option.label}`} isOptionEqualToValue={(a, b) => a.id === b.id}
-          noOptionsText={supportCase.applicationId || supportCase.application ? 'No hay causas raíz para la aplicación de este caso.' : 'El caso no tiene aplicación asignada.'}
+          noOptionsText="No hay causas raíz activas en el catálogo. Pide al líder N2 que cree la que necesitas."
           renderInput={(params) => <TextField {...params} required label="Causa raíz (del catálogo de la aplicación)" placeholder="Busca por código o texto" error={Boolean(loadError)} helperText={loadError ?? (rootCause ? `Grupo: ${rootCause.group}` : undefined)} />}
         />
       )}

@@ -429,3 +429,13 @@ Decisión del líder: ya no se usan tiempos de vencimiento. El dato es la column
 - **Servidor:** almacenamiento privado «correos» (`<caso>/<huella>.msg`); leer exige poder ver el caso (RLS de `cases`); nadie sube ni borra desde la plataforma. `cases.email_msg_path` lo escribe solo el servidor tras comprobar que el archivo existe.
 - **Ficha:** botón «Abrir correo original»: enlace temporal de 2 minutos; el navegador descarga el `.msg` y Outlook clásico lo abre con el hilo, imágenes y adjuntos.
 - **Pruebas:** conector 48, e2e `analista-supabase` 25, `pnpm test:db` completo (la parte de almacenamiento no existe en PGlite y se omite allí). **Sin probar** contra Supabase real ni con Outlook.
+
+### Historial específico y rechazo de casos (25/11/2026) — migración 20261125000000 sin aplicar
+- **Historial:** una entrada por acción (lo guardado junto), con título específico y detalle dato · antes · ahora; la novedad como cita. Sin cambios en la base.
+- **Rechazar caso (analista dueño, caso abierto, con motivo):** `reject_case` lo marca anulado y rechazado (`rejected_at`, `rejected_by`, `reject_reason`). La política de lectura de `cases` oculta los rechazados al líder, así que desaparecen de bandejas, vista completa, exportaciones, tablero, inconsistencias, cruce SN1, historial y trazabilidad; solo el analista los ve en «Casos rechazados» y puede restaurarlos (`restore_rejected_case`). Nada se borra.
+- **Pruebas:** `rechazo-casos-test.mjs` (26), `pnpm test:db` completo, 5 unitarias del historial, e2e de la ficha (29).
+
+### Causa raíz siempre disponible y el líder crea causas (25/11/2026) — migración 20261125010000 sin aplicar
+- El analista elige **cualquier causa raíz activa** del catálogo (antes solo las de la aplicación del caso; los casos sin aplicación se quedaban sin opciones). La ficha agrupa por aplicación y muestra primero las de la aplicación del caso. Una causa desactivada se rechaza.
+- El **líder N2** crea causas nuevas (permiso `root_causes.create`, menú Líder → «Causas raíz»). Activar o desactivar sigue siendo del administrador. El analista no crea causas.
+- **Pruebas:** `local-rls-test` con 5 comprobaciones nuevas (174), batería completa, e2e de ficha, administración y líder.

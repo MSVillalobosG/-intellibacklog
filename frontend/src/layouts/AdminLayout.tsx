@@ -18,6 +18,8 @@ import { roleLabels, type Permission, type RoleCode } from '../features/auth/rol
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined'
 import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined'
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined'
+import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined'
+import DoNotDisturbOnOutlinedIcon from '@mui/icons-material/DoNotDisturbOnOutlined'
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined'
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlineOutlined'
 import MenuIcon from '@mui/icons-material/Menu'
@@ -59,13 +61,17 @@ function buildNavigation(isTeam: boolean): NavGroup[] {
   return [
     {
       title: 'Gestión de casos',
-      items: caseViews.map((view) => ({
-        label: view.id === 'todos' && isTeam ? 'Bandeja del equipo' : view.label,
-        icon: viewIcons[view.id],
-        viewId: view.id,
-        to: view.id === 'todos' ? '/' : `/?view=${view.id}`,
-        permissions: casePermissions,
-      })),
+      items: [
+        ...caseViews.map((view) => ({
+          label: view.id === 'todos' && isTeam ? 'Bandeja del equipo' : view.label,
+          icon: viewIcons[view.id],
+          viewId: view.id,
+          to: view.id === 'todos' ? '/' : `/?view=${view.id}`,
+          permissions: casePermissions,
+        })),
+        // Analista: casos que rechazó porque no eran suyos (solo él los ve; nadie más ni ninguna métrica).
+        ...(isTeam ? [] : [{ label: 'Casos rechazados', icon: <DoNotDisturbOnOutlinedIcon />, to: '/rejected', permissions: ['cases.read.own'] as Permission[] }]),
+      ],
     },
     {
       title: 'Seguimiento',
@@ -81,6 +87,7 @@ function buildNavigation(isTeam: boolean): NavGroup[] {
         { label: 'Tablero', icon: <InsightsOutlinedIcon />, to: '/dashboard', permissions: ['cases.read.team'] },
         { label: 'Vista completa', icon: <TableChartOutlinedIcon />, to: '/full', permissions: ['cases.read.team'] },
         { label: 'Inconsistencias', icon: <ReportProblemOutlinedIcon />, to: '/inconsistencies', permissions: ['cases.read.team'] },
+        { label: 'Causas raíz', icon: <AccountTreeOutlinedIcon />, to: '/root-causes', permissions: ['root_causes.create'] },
         { label: 'Cargar Base SN1', icon: <CloudUploadOutlinedIcon />, to: '/imports/sn1', permissions: ['cases.import'] },
         { label: 'Importaciones', icon: <UploadFileOutlinedIcon />, to: '/imports', permissions: ['cases.import'] },
       ],
@@ -106,6 +113,8 @@ function getModuleHeading(pathname: string, viewParam: string | null, isTeam: bo
     return { title: 'Gestión del caso', description: 'Actualiza la gestión y consulta la trazabilidad del caso' }
   }
   if (pathname === '/activity') return { title: 'Trazabilidad', description: 'Eventos registrados en la base de datos para los casos que puedes consultar' }
+  if (pathname === '/root-causes') return { title: 'Causas raíz', description: 'Crea causas raíz nuevas; los analistas eligen entre todas las activas' }
+  if (pathname === '/rejected') return { title: 'Casos rechazados', description: 'Casos que rechazaste porque no eran tuyos; solo tú los ves' }
   if (pathname === '/my-indicators') return { title: 'Indicadores de gestión N2', description: 'Cálculos sobre tus casos; solo aparece lo que los datos permiten calcular' }
   if (pathname === '/admin/catalogs') return { title: 'Catálogos', description: 'Causas raíz por aplicación: las demás listas están en Parámetros' }
   if (pathname === '/admin/parameters') return { title: 'Parámetros', description: 'Las listas del Excel (estados, aplicaciones, tipos de error, grupos), editables, más las reglas del sistema' }

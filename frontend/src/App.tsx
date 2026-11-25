@@ -3,6 +3,7 @@ import AdminLayout from './layouts/AdminLayout'
 import AssignedCasesPage from './features/cases/pages/AssignedCasesPage'
 import CaseDetailPage from './features/cases/pages/CaseDetailPage'
 import TraceabilityPage from './features/cases/pages/TraceabilityPage'
+import RejectedCasesPage from './features/cases/pages/RejectedCasesPage'
 import AnalystIndicatorsPage from './features/cases/pages/AnalystIndicatorsPage'
 import { AuthProvider } from './features/auth/AuthProvider'
 import LoginPage from './features/auth/LoginPage'
@@ -33,11 +34,15 @@ function AppRoutes() {
               </Route>
               <Route element={<RequirePermission permissions={['cases.read.own']} />}>
                 <Route path="my-indicators" element={<AnalystIndicatorsPage />} />
+                <Route path="rejected" element={<RejectedCasesPage />} />
               </Route>
               <Route element={<RequirePermission permissions={['cases.read.team']} />}>
                 <Route path="dashboard" element={<DashboardPage />} />
                 <Route path="full" element={<FullViewPage />} />
                 <Route path="inconsistencies" element={<InconsistenciesPage />} />
+              </Route>
+              <Route element={<RequirePermission permissions={['root_causes.create']} />}>
+                <Route path="root-causes" element={<CatalogsPage />} />
               </Route>
               <Route element={<RequirePermission permissions={['cases.import']} />}>
                 <Route path="imports" element={<ImportsPage />} />

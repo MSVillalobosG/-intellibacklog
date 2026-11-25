@@ -11,7 +11,7 @@ export type Permission =
   | 'cases.read.own' | 'cases.manage.own' | 'cases.read.team' | 'cases.create' | 'cases.assign'
   | 'audit.read.own' | 'audit.read.team' | 'reports.read' | 'users.manage' | 'roles.manage'
   | 'cases.manage.team' | 'cases.reopen' | 'cases.void' | 'cases.import' | 'cases.export.own' | 'cases.export.all'
-  | 'catalogs.manage' | 'parameters.manage'
+  | 'catalogs.manage' | 'parameters.manage' | 'root_causes.create'
 
 export function isRoleCode(value: unknown): value is RoleCode {
   return value === 'ANALYST_N2' || value === 'LEADER_N2' || value === 'ADMIN'

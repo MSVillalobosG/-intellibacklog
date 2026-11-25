@@ -32,6 +32,11 @@ await p.route('http://localhost:54321/**', async (route) => {
   if (path === '/rest/v1/applications') return json([{ name: 'APP ALFA' }])
   if (path.startsWith('/storage/v1/object/sign/correos/') && method === 'POST') { log.push({ path, body }); return json({ signedURL: '/object/sign/correos/c1/abc123.msg?token=t' }) }
   if (path.startsWith('/storage/v1/object/sign/')) return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/vnd.ms-outlook', 'content-disposition': 'attachment; filename="correo.msg"' }, body: 'msg' })
+  if (path.endsWith('/rpc/reject_case') || path.endsWith('/rpc/restore_rejected_case')) { log.push({ path, body }); return route.fulfill({ status: 204, headers: cors }) }
+  if (path === '/rest/v1/cases' && method === 'GET' && /rejected_at=not\.is\.null/.test(decodeURIComponent(url.search))) {
+    log.push({ path: 'rechazados', search: decodeURIComponent(url.search) })
+    return json([{ id: 'c9', request_id: 'REQ-900', subject: 'Caso que no era mío', application: 'APP ALFA', rejected_at: '2026-11-25T10:00:00+00:00', reject_reason: 'Le corresponde a Infraestructura' }])
+  }
   if (path === '/rest/v1/cases' && method === 'GET') {
     const row = { id: 'c1', request_id: 'REQ-100', provider_service_number: null, subject: 'Caso de prueba', application: 'APP ALFA', application_id: 'app1', status: 'En gestión', affected_user: 'Usuario X', owner_id: UID, owner: { full_name: 'Ana Analista' }, order_number: '514911', email_msg_path: 'c1/abc123.msg', migration_flags: ['pendiente_validacion_sn1'], origin: 'correo', due_at: '2026-10-01T10:00:00+00:00', related_request_ids: [],
       case_management: { priority: 'Alta', current_management_status: 'Diagnostico SN2', case_status: 'Abierta', last_managed_at: '2026-10-22T09:15:00+00:00', escalated_to_n3: false, first_response_by_n2_at: null, ...st } }
@@ -139,6 +144,17 @@ const descarga = p.waitForEvent('download', { timeout: 15000 }).catch(() => null
 await p.getByRole('button', { name: 'Abrir correo original' }).click()
 const bajada = await descarga
 ok('al pulsarlo pide un enlace temporal del archivo de ese caso y lo descarga', log.some((l) => l.path === '/storage/v1/object/sign/correos/c1/abc123.msg' && l.body?.expiresIn === 120) && Boolean(bajada), JSON.stringify(log.filter((l) => l.path.startsWith('/storage')).slice(0, 2)))
+// Rechazar un caso que no es del analista → sale de las bandejas y se ve solo en «Casos rechazados», desde donde se restaura.
+await p.goto(`${MOCK}/cases/c1`); await p.getByRole('toolbar', { name: 'Acciones del caso' }).waitFor()
+await p.getByRole('button', { name: 'Rechazar caso' }).click()
+const rechazo = p.getByRole('dialog', { name: 'Rechazar caso' })
+ok('rechazar exige un motivo', await rechazo.getByRole('button', { name: 'Rechazar caso' }).isDisabled())
+await rechazo.getByLabel(/Motivo/).fill('Le corresponde a Infraestructura'); await rechazo.getByRole('button', { name: 'Rechazar caso' }).click()
+await p.waitForURL(/\/rejected$/); await p.getByText('REQ-900').waitFor()
+ok('rechazar llama a reject_case con el caso y el motivo y lleva a «Casos rechazados»', log.some((l) => l.path.endsWith('/rpc/reject_case') && l.body?.p_case_id === 'c1' && l.body?.p_reason === 'Le corresponde a Infraestructura'))
+ok('«Casos rechazados» está en el menú y lista solo los rechazados por el analista', await p.getByRole('link', { name: 'Casos rechazados' }).isVisible() && log.some((l) => l.path === 'rechazados' && /rejected_by=eq\./.test(l.search)) && await p.getByText('Le corresponde a Infraestructura').isVisible())
+await p.getByRole('button', { name: 'Restaurar' }).click(); await p.getByText(/volvió a tus bandejas/).waitFor()
+ok('restaurar devuelve el caso a las bandejas', log.some((l) => l.path.endsWith('/rpc/restore_rejected_case') && l.body?.p_case_id === 'c9'))
 // El rechazo simulado del cierre se registra a propósito con console.error (diagnóstico); no cuenta como error inesperado.
 const unexpected = errs.filter((e) => !/No se pudo cerrar el caso/.test(e))
 ok('sin errores de consola inesperados', unexpected.length === 0, JSON.stringify(unexpected.slice(0, 3)))

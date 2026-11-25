@@ -279,8 +279,8 @@ function CaseManagementForm({ supportCase, onSave, onCancel, onDirtyChange, onOp
                 <Field label="Causa raíz (del catálogo de la aplicación)">
                   <Autocomplete
                     size="small" options={rootCauses} value={selectedCause} onChange={(_, option) => updateField('rootCauseId', option?.id ?? '')}
-                    groupBy={(option) => option.group} getOptionLabel={(option) => `${option.code} · ${option.label}`} isOptionEqualToValue={(a, b) => a.id === b.id}
-                    noOptionsText="No hay causas raíz para la aplicación de este caso."
+                    groupBy={(option) => option.application ?? option.group} getOptionLabel={(option) => `${option.code} · ${option.label}`} isOptionEqualToValue={(a, b) => a.id === b.id}
+                    noOptionsText="No hay causas raíz activas en el catálogo. Pide al líder N2 que cree la que necesitas."
                     renderInput={(params) => <TextField {...params} sx={fieldSx} placeholder="Busca por código o texto" error={Boolean(rootCauseError)} helperText={rootCauseError ?? undefined} slotProps={{ ...params.slotProps, htmlInput: { ...(params.slotProps?.htmlInput as object), 'aria-label': 'Causa raíz' } }} />}
                   />
                 </Field>
@@ -290,7 +290,7 @@ function CaseManagementForm({ supportCase, onSave, onCancel, onDirtyChange, onOp
                 <Typography className="text-xs text-slate-600">Clasificación histórica pendiente de normalización (se conserva tal cual): «{supportCase.rootCause.group ? `${supportCase.rootCause.group} · ` : ''}{supportCase.rootCause.description}». Elige la causa del catálogo para normalizarla.</Typography>
               )}
               {!selectedCause && !supportCase.rootCause?.description && rootCauses.length === 0 && !rootCauseError && (
-                <Typography className="text-xs text-slate-600">El catálogo vigente no tiene causas para la aplicación de este caso; solicita al administrador que la agregue. No se guardan valores libres.</Typography>
+                <Typography className="text-xs text-slate-600">El catálogo no tiene causas raíz activas; pide al líder N2 que cree la que necesitas. No se guardan valores libres.</Typography>
               )}
             </Box>
           </Box>

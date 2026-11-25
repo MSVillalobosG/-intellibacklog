@@ -18,7 +18,7 @@ import { useAsyncData } from '../../../lib/useAsyncData'
 const doneMessage: Record<CaseAction['type'], string> = {
   note: 'Novedad registrada en el historial.', provider_escalation: 'Caso escalado al proveedor.',
   provider_response: 'Respuesta del proveedor registrada.', n3: 'Caso escalado a N3.', close: 'Caso cerrado. El resultado quedó en el historial.',
-  reopen: 'Caso reabierto. El motivo quedó en el historial.', void: 'Caso anulado. El motivo quedó en el historial.',
+  reopen: 'Caso reabierto. El motivo quedó en el historial.', reject: 'Caso rechazado.', void: 'Caso anulado. El motivo quedó en el historial.',
 }
 
 function CaseDetailPage() {
@@ -61,6 +61,7 @@ function CaseDetailPage() {
     if (!supportCase) return
     const result = await casesRepository.runAction(supportCase.id, action)
     if (!result) throw new Error('No se pudo aplicar la acción a este caso.')
+    if (action.type === 'reject') { navigate('/rejected'); return }
     setData(result.supportCase)
     setNotice(doneMessage[action.type])
   }
@@ -82,7 +83,7 @@ function CaseDetailPage() {
           {!canEdit && <Alert severity="info">{readOnlyReason}</Alert>}
           {notice && <Alert severity="success" role="status" onClose={() => setNotice(null)}>{notice}</Alert>}
 
-          <CaseActionsBar supportCase={supportCase} catalogs={catalogs} canEdit={canEdit} canReopen={can('cases.reopen')} canVoid={can('cases.void')} onAction={handleAction} loadRootCauses={loadRootCauses} />
+          <CaseActionsBar supportCase={supportCase} catalogs={catalogs} canEdit={canEdit} canReopen={can('cases.reopen')} canVoid={can('cases.void')} canReject={mode === 'supabase' && isOwner && !closed && supportCase.status !== 'Anulado'} onAction={handleAction} loadRootCauses={loadRootCauses} />
 
           <Tabs value={tab} onChange={(_, next: 'gestion' | 'historial') => setTab(next)} aria-label="Secciones del caso" sx={{ borderBottom: 1, borderColor: '#dce5f2', '& .MuiTab-root': { textTransform: 'none', fontWeight: 600, fontSize: 15, minHeight: 48 } }}>
             <Tab value="gestion" icon={<TuneOutlinedIcon />} iconPosition="start" label="Gestión" id="tab-gestion" aria-controls="panel-gestion" />

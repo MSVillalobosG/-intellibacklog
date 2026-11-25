@@ -129,6 +129,8 @@ const demoCasesRepository: CasesRepository = {
       case 'reopen':
       case 'void':
         throw new Error('Reabrir y anular solo están disponibles para el líder con la base de datos conectada.')
+      case 'reject':
+        throw new Error('Rechazar un caso solo está disponible con la base de datos conectada.')
       case 'close': {
         const f = action.fields
         const missing = missingForClosure({ ...f, rootCauseId: f.rootCause.id })

@@ -5,6 +5,7 @@ import {
 } from '@mui/material'
 import * as admin from './adminService'
 import { useAsyncData } from '../../lib/useAsyncData'
+import { useAuth } from '../auth/authContext'
 import { ActiveSwitch, Section } from './catalogParts'
 import { headSx, useAction } from './catalogHelpers'
 
@@ -23,6 +24,7 @@ function RootCausesTab() {
   const { data: apps } = useAsyncData(fetchApps)
   const { data: groups } = useAsyncData(fetchGroups)
   const { run, busy, error: actionError } = useAction(() => reload(true))
+  const { can } = useAuth()
   const total = data?.total ?? 0
   const valid = form.application_id && form.code.trim() && form.final_cause.trim()
   return (
@@ -58,7 +60,7 @@ function RootCausesTab() {
         <TableBody>{(data?.rows ?? []).map((r) => (
           <TableRow key={r.id}><TableCell className="whitespace-nowrap">{r.applications?.name}</TableCell><TableCell className="whitespace-nowrap font-medium">{r.code}</TableCell><TableCell className="whitespace-nowrap">{r.group_name}</TableCell>
             <TableCell className="max-w-[520px]">{r.final_cause}</TableCell>
-            <TableCell align="center"><ActiveSwitch checked={r.is_active} label={`${r.code} ${r.final_cause.slice(0, 30)}`} disabled={busy} onChange={(v) => run(() => admin.setRootCauseActive(r.id, v))} /></TableCell></TableRow>
+            <TableCell align="center"><ActiveSwitch checked={r.is_active} label={`${r.code} ${r.final_cause.slice(0, 30)}`} disabled={busy || !can('catalogs.manage')} onChange={(v) => run(() => admin.setRootCauseActive(r.id, v))} /></TableCell></TableRow>
         ))}</TableBody></Table>
         <TablePagination component="div" count={total} page={page} rowsPerPage={pageSize} rowsPerPageOptions={[10, 20, 50]} labelRowsPerPage="Filas"
           labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count}`} onPageChange={(_, next) => setPage(next)} onRowsPerPageChange={(e) => { setPageSize(Number(e.target.value)); setPage(0) }} />
@@ -68,9 +70,14 @@ function RootCausesTab() {
 }
 
 function CatalogsPage() {
+  const { can } = useAuth()
   return (
     <Box className="space-y-4">
-      <Typography component="p" className="text-sm text-muted">Las causas raíz se activan y desactivan, nunca se borran, para no perder la trazabilidad de los casos que ya las usan. Los demás catálogos (estados, aplicaciones, tipos de error, grupos) se administran en Parámetros.</Typography>
+      <Typography component="p" className="text-sm text-muted">
+        {can('catalogs.manage')
+          ? 'Las causas raíz se activan y desactivan, nunca se borran, para no perder la trazabilidad de los casos que ya las usan. Los demás catálogos (estados, aplicaciones, tipos de error, grupos) se administran en Parámetros.'
+          : 'Como líder N2 puedes crear causas raíz nuevas; los analistas eligen entre todas las activas. Activarlas o desactivarlas lo hace el administrador.'}
+      </Typography>
       <RootCausesTab />
     </Box>
   )

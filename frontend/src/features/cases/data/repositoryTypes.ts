@@ -75,7 +75,8 @@ export type ActivityItem = {
 export type StatusCategory = 'en_gestion' | 'pendiente_tercero' | 'escalado' | 'cerrado'
 export type StatusOption = { name: string; category: StatusCategory; isClosing: boolean }
 /** One entry of the root-cause catalog for a given application. */
-export type RootCauseOption = { id: string; code: string; group: string; label: string }
+/** `application`: aplicación de la causa (la ficha agrupa por aplicación y muestra primero las de la aplicación del caso). */
+export type RootCauseOption = { id: string; code: string; group: string; label: string; application?: string }
 /** `caseStatuses` is the catalog of ESTADO CASO (helpeople_statuses); it is not the management status and not ESTADO of Base SN1. */
 export type CaseCatalogs = { managementStatuses: StatusOption[]; errorTypes: string[]; caseStatuses: string[] }
 
@@ -102,6 +103,8 @@ export type CaseAction =
   /** Leader only: both need a reason (at least 5 characters). */
   | { type: 'reopen'; reason: string }
   | { type: 'void'; reason: string }
+  /** Analista dueño: el caso no es suyo. Sale de todas las bandejas y métricas; solo él lo ve en «Casos rechazados». */
+  | { type: 'reject'; reason: string }
 
 /** Data access used by the pages. Methods are async so the Supabase adapter can replace the demo one. */
 export type CasesRepository = {

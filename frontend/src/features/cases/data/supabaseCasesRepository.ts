@@ -408,7 +408,7 @@ export const supabaseCasesRepository: CasesRepository = {
 
   async queryActivity(query: ActivityQuery): Promise<ActivityPage> {
     const client = requireSupabase()
-    let request = client.from('case_audit_log').select('*, cases!inner(request_id, owner_id)', { count: 'exact' })
+    let request = client.from('case_audit_log').select('*, cases!inner(request_id, owner_id)', { count: 'exact' }).is('cases.rejected_at', null)
     if (query.scope === 'mine') request = request.eq('cases.owner_id', await currentUserId())
     if (query.from) request = request.gte('created_at', bogotaDayStart(query.from))
     if (query.to) request = request.lt('created_at', bogotaDayStart(query.to, true))
@@ -438,12 +438,17 @@ export const supabaseCasesRepository: CasesRepository = {
   },
 
   async getRootCauses(application): Promise<RootCauseOption[]> {
-    if (!application.id) return []
+    // Todas las causas ACTIVAS del catálogo (el analista puede elegir cualquiera); primero las de la aplicación del caso.
     const client = requireSupabase()
-    const { data, error } = await client.from('root_cause_catalog').select('id, code, group_name, final_cause')
-      .eq('application_id', application.id).eq('is_active', true).order('code')
+    const { data, error } = await client.from('root_cause_catalog').select('id, code, group_name, final_cause, application_id, applications(name)')
+      .eq('is_active', true).order('code').range(0, 4999)
     if (error) fail('No se pudieron cargar las causas raíz', error)
-    return (data as Row[]).map((r) => ({ id: r.id, code: r.code, group: r.group_name, label: r.final_cause }))
+    const rows = (data as Row[]).map((r) => ({
+      id: r.id, code: r.code, group: r.group_name, label: r.final_cause, application: (r.applications?.name as string | undefined) ?? 'Sin aplicación',
+      propia: Boolean(application.id && r.application_id === application.id),
+    }))
+    rows.sort((a, b) => Number(b.propia) - Number(a.propia) || a.application.localeCompare(b.application, 'es') || a.code.localeCompare(b.code, 'es', { numeric: true }))
+    return rows.map(({ propia, ...option }) => ({ ...option, application: propia ? `${option.application} (aplicación del caso)` : option.application }))
   },
 
   async runAction(caseId, action: CaseAction): Promise<UpdateResult | undefined> {
@@ -485,6 +490,11 @@ export const supabaseCasesRepository: CasesRepository = {
         if (error) fail('No se pudo reabrir el caso', error)
         break
       }
+      case 'reject': {
+        const { error } = await client.rpc('reject_case', { p_case_id: caseId, p_reason: action.reason })
+        if (error) fail('No se pudo rechazar el caso', error)
+        break
+      }
       case 'void': {
         const { error } = await client.rpc('void_case', { p_case_id: caseId, p_reason: action.reason })
         if (error) fail('No se pudo anular el caso', error)
@@ -510,7 +520,7 @@ export const supabaseCasesRepository: CasesRepository = {
   async getRecentActivity(scope, limit = 200) {
     const client = requireSupabase()
     let query = client
-      .from('case_audit_log').select('*, cases!inner(request_id, owner_id)').order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit)
+      .from('case_audit_log').select('*, cases!inner(request_id, owner_id)').is('cases.rejected_at', null).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit)
     if (scope === 'mine') {
       const { data } = await client.auth.getUser()
       if (!data.user) throw new Error('Tu sesión expiró. Inicia sesión nuevamente.')
